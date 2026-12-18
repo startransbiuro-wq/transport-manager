@@ -1,0 +1,10 @@
+# Zasady projektu (STAR-TRANS Transport Manager)
+
+## STAŁA ZASADA — konto SPEDYTORA
+Konto/link spedytora (stanowisko `spedytor`, preset "Ustaw jako spedytora", `?spedytor=TOKEN`, flaga `spedLimited`)
+**NIGDY nie może widzieć zysków z pojedynczego zlecenia ani zysków łącznych** — ani w obecnych, ani w żadnych
+przyszłych funkcjach (zlecenia, faktury, raporty, dashboard, finanse, eksporty). Dotyczy też kosztów/marż/sum
+z których zysk można wyliczyć. Każda nowa funkcja dostępna dla spedytora musi to respektować.
+
+Spedytor widzi w module Zlecenia tylko: listę zleceń (`OrdersListLimited`, bez kwot), podgląd faktury (`Invoices previewOnly`),
+datę otrzymania dokumentów (`docs_received`), dodawanie zleceń z PDF i nadpłaty.

@@ -5419,16 +5419,67 @@ const OverpayPanel=({db})=>{
   </div>);
 };
 const Orders=props=>{
-  const [tab,setTab]=useState('list');
+  const [tab,setTab]=useState(props.limited?'pdf':'list');
   const tabs=[['list','Lista zleceń','ti-list'],['pdf','Dodaj z PDF','ti-file-type-pdf'],['ovp','Nadpłaty','ti-coin']];
   return(<div>
     <div style={{display:'flex',gap:6,marginBottom:12,flexWrap:'wrap'}}>
       {tabs.map(([id,l,ic])=><button key={id} data-testid={'ord-tab-'+id} style={{...C.btn,...(tab===id?{background:'#185FA5',color:'#fff'}:{})}} onClick={()=>setTab(id)}><i className={'ti '+ic}/> {l}</button>)}
     </div>
-    {tab==='list'&&<OrdersList {...props}/>}
+    {tab==='list'&&(props.limited?<OrdersListLimited db={props.db}/>:<OrdersList {...props}/>)}
     {tab==='pdf'&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Dodaj zlecenia z PDF</h1><OrderPdfPanel db={props.db}/></div>}
     {tab==='ovp'&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Nadpłaty — stan i historia</h1><OverpayPanel db={props.db}/></div>}
   </div>);
+};
+// ╔════════════════════════════════════════════════════════════════════════════╗
+// ║ STAŁA ZASADA (polecenie właściciela): konto SPEDYTORA nigdy nie widzi zysków ║
+// ║ z pojedynczego zlecenia ani zysków łącznych — ani w module Zlecenia, ani w   ║
+// ║ żadnym innym miejscu, także w przyszłych funkcjach. Dotyczy też kosztów,     ║
+// ║ marż i sum, z których zysk da się wyliczyć. Zob. CLAUDE.md w repozytorium.   ║
+// ╚════════════════════════════════════════════════════════════════════════════╝
+const OrdersListLimited=({db})=>{
+  const [orders,setOrders]=db.orders;const [contractors]=db.contractors;const [invoices]=db.invoices;
+  const [prevId,setPrevId]=useState(null);const [mounted,setMounted]=useState(false);
+  const [q,setQ]=useState('');const [all,setAll]=useState(false);
+  const [month,setMonth]=useState(today().slice(0,7));
+  const cname=id=>{const c=(contractors||[]).find(x=>x.id===id);return c?(c.name||c.short_name||''):'';};
+  const rows=useMemo(()=>{
+    const qq=q.trim().toLowerCase();
+    return (orders||[]).filter(o=>{
+      if(!all){const d=(o.load_date||o.unload_date||'').slice(0,7);if(d!==month)return false;}
+      if(!qq)return true;
+      const li=invForOrder(o,invoices||[]);
+      return [o.order_number,o.number,o.vehicle_reg,o.driver_name,cname(o.client_id),li&&li.number].some(v=>String(v||'').toLowerCase().includes(qq));
+    }).sort((a,b)=>String(b.load_date||'').localeCompare(String(a.load_date||'')));
+  },[orders,invoices,contractors,q,all,month]);
+  const setDocs=(id,v)=>setOrders(p=>p.map(o=>o.id===id?{...o,docs_received:v}:o));
+  const openPrev=id=>{setMounted(true);setPrevId(id);};
+  return<div data-testid="ord-limited">
+    <h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Lista zleceń</h1>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
+      <input type="month" data-testid="ol-month" style={{...C.inp,width:'auto'}} value={month} disabled={all} onChange={e=>setMonth(e.target.value)}/>
+      <label style={{display:'flex',gap:5,alignItems:'center',fontSize:12}}><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> wszystkie miesiące</label>
+      <input data-testid="ol-search" style={{...C.inp,width:230}} placeholder="Szukaj: nr zlecenia, kontrahent, pojazd, faktura…" value={q} onChange={e=>setQ(e.target.value)}/>
+      <span style={{fontSize:11,opacity:.65}}>{rows.length} zleceń</span>
+    </div>
+    <div style={{...C.card,overflowX:'auto'}}>
+      <table style={{width:'100%',borderCollapse:'collapse'}}>
+        <thead><tr>{['Nr zlecenia','Kontrahent','Załadunek','Rozładunek','Pojazd','Kierowca','Faktura','Dokumenty otrzymano','Status'].map(h=><th key={h} style={C.th}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map(o=>{const li=invForOrder(o,invoices||[]);return<tr key={o.id} data-testid="ol-row">
+          <td style={{...C.td,fontFamily:'monospace',fontSize:11}}>{o.order_number||o.number||'–'}</td>
+          <td style={C.td}>{cname(o.client_id)||'–'}</td>
+          <td style={C.td}>{o.load_date||'–'}</td>
+          <td style={C.td}>{o.unload_date||'–'}</td>
+          <td style={{...C.td,fontWeight:500}}>{o.vehicle_reg||'–'}</td>
+          <td style={C.td}>{o.driver_name||'–'}</td>
+          <td style={C.td}>{li?<span style={{display:'inline-flex',alignItems:'center',gap:5}}><span style={{fontFamily:'monospace',fontSize:11,color:'#3B6D11'}}>{li.number}</span><button type="button" data-testid="ol-inv" title="Podgląd faktury" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} onClick={()=>openPrev(li.id)}><i className="ti ti-eye"/></button></span>:<span style={{opacity:.5,fontSize:11}}>brak faktury</span>}</td>
+          <td style={C.td}><input type="date" data-testid="ol-docs" style={{...C.inp,width:'auto',padding:'2px 6px',fontSize:11,borderColor:o.docs_received?undefined:'#E5A23C'}} value={o.docs_received||''} onChange={e=>setDocs(o.id,e.target.value)} title="Data otrzymania dokumentów do zlecenia"/>{!o.docs_received&&<div style={{fontSize:9,color:'#B7791F'}}>nie otrzymano</div>}</td>
+          <td style={C.td}><span style={bdg(o.status==='zakończone'?'green':o.status==='w realizacji'?'amber':o.status==='anulowane'?'red':'blue')}>{o.status||'nowe'}</span></td>
+        </tr>;})}</tbody>
+      </table>
+      {rows.length===0&&<div style={{textAlign:'center',padding:20,opacity:.6,fontSize:12}}>Brak zleceń dla wybranych filtrów.</div>}
+    </div>
+    {mounted&&<Invoices previewOnly db={db} openPreviewId={prevId} onPreviewOpened={()=>setPrevId(null)}/>}
+  </div>;
 };
 const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrintInvoices})=>{
   const [orders,setOrders]=db.orders;const [,setOvp]=db.overpayments;
@@ -5933,6 +5984,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
       </div>
       <div style={{borderTop:'0.5px solid rgba(0,0,0,0.08)',paddingTop:10,marginBottom:10}}>
         <div style={C.secT}>Dokumenty CMR</div>
+        <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:8,flexWrap:'wrap'}}><label style={{...C.lbl,margin:0}}>Dokumenty otrzymano:</label><input type="date" data-testid="ord-docs-received" style={{...C.inp,width:'auto'}} value={form.docs_received||''} onChange={e=>setForm(p=>({...p,docs_received:e.target.value}))}/></div>
         <div style={{display:'flex',gap:7,alignItems:'center',marginBottom:8,flexWrap:'wrap'}}>
           <label style={{...C.btn,cursor:'pointer',position:'relative',overflow:'hidden'}}><i className="ti ti-upload"/> Wgraj PDF/zdjęcie CMR<input type="file" multiple accept=".pdf,application/pdf,image/*" onChange={e=>{
             Array.from(e.target.files).forEach(async f=>{
@@ -6653,7 +6705,7 @@ const BankImportModal=({invoices,setInvoices,onClose})=>{
     </div>}
   </Modal>);
 };
-const Invoices=({db,pendingInvoice,onClearPending,openPreviewId,onPreviewOpened,onInvoiceSavedFromOrder,editId,onEditOpened,printInvoiceIds,onPrintTriggered})=>{
+const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPreviewOpened,onInvoiceSavedFromOrder,editId,onEditOpened,printInvoiceIds,onPrintTriggered})=>{
   const [invoices,setInvoices]=db.invoices;const [company]=db.company;const [contractors]=db.contractors;const [orders]=db.orders;const [settings,setSettings]=db.settings;
   const [modal,setModal]=useState(false);const [preview,setPreview]=useState(null);const [form,setForm]=useState({});
   const [items,setItems]=useState([{description:'Zlecenie transportowe',qty:1,price:'',vat:'23'}]);
@@ -7061,6 +7113,7 @@ const Invoices=({db,pendingInvoice,onClearPending,openPreviewId,onPreviewOpened,
   }
 
   return(<div>
+{!previewOnly&&<>
       {bulkKsef&&<div style={{position:'fixed',right:20,bottom:20,zIndex:9999,width:340,maxHeight:'60vh',overflow:'auto',background:'#fff',border:'0.5px solid #ddd',borderRadius:12,boxShadow:'0 8px 30px rgba(0,0,0,.2)',padding:14,fontSize:12}}>
         <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:6}}>
           <b style={{flex:1}}>{bulkKsef.running?`Wysyłanie do KSeF: ${bulkKsef.cur}/${bulkKsef.total}`:'Wysyłka do KSeF zakończona'}</b>
@@ -7341,6 +7394,7 @@ const Invoices=({db,pendingInvoice,onClearPending,openPreviewId,onPreviewOpened,
       </div>;
     })()}
     </div>
+</>}
     {preview&&<Modal title={`Podgląd: ${preview.number}`} onClose={()=>setPreview(null)} wide>
       <div id="invoice-print-area" style={{fontFamily:'inherit',fontSize:11,lineHeight:1.6,color:'#0F1A24'}}>
         {/* Header */}
@@ -7530,6 +7584,7 @@ const Invoices=({db,pendingInvoice,onClearPending,openPreviewId,onPreviewOpened,
         </span>
         {(ksefStatus.error||ksefStatus.refNo)&&<button style={{...C.btn,padding:'1px 5px'}} onClick={()=>setKsefStatus(null)}><i className="ti ti-x"/></button>}
       </div>}
+      {previewOnly?<div style={{display:'flex',gap:7,justifyContent:'flex-end',marginTop:16,paddingTop:12,borderTop:'0.5px solid rgba(0,0,0,0.1)'}}><button style={C.btn} onClick={()=>setPreview(null)}>Zamknij</button></div>:
       <div style={{display:'flex',gap:7,justifyContent:'flex-end',marginTop:16,paddingTop:12,borderTop:'0.5px solid rgba(0,0,0,0.1)',flexWrap:'wrap'}}>
         {/* KSeF buttons */}
         <button style={{...C.btn,color:'#888',fontSize:11}} title="Test połączenia z KSeF" onClick={async()=>{
@@ -7588,7 +7643,7 @@ const Invoices=({db,pendingInvoice,onClearPending,openPreviewId,onPreviewOpened,
           }).from(area).save();
         }}><i className="ti ti-file-type-pdf"/> Generuj PDF</button>
         <button style={C.btn} onClick={()=>setPreview(null)}>Zamknij</button>
-      </div>
+      </div>}
     </Modal>}
     {modal&&<Modal title={form.id?`Edytuj ${form.doc_type||'fakturę'}`:`Nowa ${form.doc_type==='korekta'?'faktura korygująca':form.doc_type==='nota'?'nota obciążeniowa':'faktura VAT'}`} onClose={()=>setModal(false)} wide>
       {/* Zmiana typu dokumentu — dostępna przy tworzeniu nowego dokumentu (np. ze zlecenia),
@@ -13111,7 +13166,7 @@ const ALL_MODULES=[
   {id:'finanse',label:'Finanse'},{id:'trips',label:'Wyjazdy'},{id:'tachografy',label:'Tachografy'},{id:'komunikator',label:'Komunikator'},{id:'dispatch',label:'Plan tras'},{id:'gps',label:'GPS'},{id:'planning',label:'Planowanie'},
   {id:'fines',label:'Mandaty'},{id:'paczkomaty',label:'Paczkomaty'},{id:'settings',label:'Ustawienia'},
 ];
-const SPEDYTOR_MODULES=['vehicles','gps','kadry']; // spedytor: tylko pojazdy, GPS i Kadry (Kadry bez wchodzenia w dokumenty kierowcy)
+const SPEDYTOR_MODULES=['vehicles','gps','kadry','orders']; // spedytor: tylko pojazdy, GPS i Kadry (Kadry bez wchodzenia w dokumenty kierowcy)
 
 const UserManagement=({currentUser})=>{
   const [users,setUsers]=useState([]);
@@ -14123,6 +14178,8 @@ function App({linkUser}){
   },[currentUser]);
 
   const [sideHidden,setSideHidden]=useLS('side.hidden',false);
+  // konto spedytora: ma Kadry i tylko moduły z presetu (+komunikator) → widok ograniczony, BEZ zysków
+  const spedLimited=!!currentUser&&currentUser.profile&&currentUser.profile.role!=='admin'&&(currentUser.profile.modules||[]).includes('kadry')&&(currentUser.profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator');
   // CONDITIONAL RETURN ONLY AFTER ALL HOOKS
   if(!currentUser)return<LoginScreen onLogin={handleLogin}/>;
 
@@ -14162,7 +14219,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r181</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r182</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14231,11 +14288,11 @@ function App({linkUser}){
       </header>
       <div style={C.content} className="tm-content">
         {active==='dashboard'&&<Dashboard db={effectiveDb}/>}
-        {active==='kadry'&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={!isAdmin&&(profile.modules||[]).length>0&&(profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator')} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
+        {active==='kadry'&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
         {active==='vehicles'&&<Vehicles db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
         {active==='repairs'&&<Repairs db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
-        {active==='orders'&&<Orders db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
+        {active==='orders'&&<Orders limited={spedLimited} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
         {active==='invoices'&&<Invoices db={effectiveDb} pendingInvoice={pendingInvoice} onClearPending={()=>setPendingInvoice(null)} openPreviewId={invoicePreviewTarget} onPreviewOpened={()=>setInvoicePreviewTarget(null)} onInvoiceSavedFromOrder={()=>setActive('orders')} editId={invoiceEditTarget} onEditOpened={()=>setInvoiceEditTarget(null)} printInvoiceIds={invoicePrintIds} onPrintTriggered={()=>setInvoicePrintIds(null)}/>}
         {active==='finanse'&&<Finanse db={effectiveDb}/>}
         {active==='trips'&&<Trips db={effectiveDb}/>}
@@ -15045,7 +15102,7 @@ const DispatcherShell=({token})=>{
   const wrap=child=><div data-testid="disp-shell" style={{position:'fixed',inset:0,display:'flex',flexDirection:'column',background:'var(--bg)',color:'var(--tx,#fff)'}}>{child}</div>;
   if(st==='loading')return wrap(<div style={{margin:'auto',fontSize:13,opacity:.7}}>Ładowanie…</div>);
   if(st==='bad'||st==='err')return wrap(<div style={{margin:'auto',textAlign:'center',padding:24,maxWidth:340}}><i className="ti ti-link-off" style={{fontSize:34,opacity:.6}}/><div style={{fontSize:15,fontWeight:600,margin:'10px 0 6px'}}>{st==='bad'?'Link jest nieaktywny':'Brak połączenia'}</div><div style={{fontSize:12,opacity:.75,marginBottom:12}}>{st==='bad'?(why||'Poproś administratora o nowy link (Kadry → Twoja karta).'):'Sprawdź internet i spróbuj ponownie.'}</div><button style={C.btn} onClick={load}>Spróbuj ponownie</button></div>);
-  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry'],full_name:name,email:''}}}/>;
+  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry','orders'],full_name:name,email:''}}}/>;
   if(DISP_LINK_TEST)return wrap(<div data-testid="disp-test" style={{margin:'auto',fontSize:22,fontWeight:600}}>test linka</div>);
   return wrap(<>
     <div style={{display:'flex',alignItems:'center',gap:8,padding:'max(8px,env(safe-area-inset-top)) 12px 8px',borderBottom:'0.5px solid rgba(128,128,128,.3)'}}>
