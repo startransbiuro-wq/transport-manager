@@ -13989,7 +13989,7 @@ function App(){
       <div style={{padding:'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)'}}>
         <div style={{display:'flex',alignItems:'center',gap:8}}>
           <div style={{width:32,height:32,background:'#F5B800',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#101922',fontSize:17}}/></div>
-          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r163</div></div>
+          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r164</div></div>
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14844,12 +14844,15 @@ const __dispToken=new URLSearchParams(window.location.search).get('spedytor'); /
 // Link spedytora z Kadr (?spedytor=TOKEN): sam komunikator, bez logowania. Dostęp = znajomość linku (jak w linku kierowcy).
 const DISP_LINK_TEST=false; // tymczasowo: link spedytora pokazuje tylko napis „test linka” (false = komunikator)
 const DispatcherShell=({token})=>{
-  const [st,setSt]=useState('loading');const [me,setMe]=useState(null);const [contacts,setContacts]=useState([]);const [unread,setUnread]=useState(0);
+  const [st,setSt]=useState('loading');const [why,setWhy]=useState('');const [me,setMe]=useState(null);const [contacts,setContacts]=useState([]);const [unread,setUnread]=useState(0);
   const load=async()=>{
     try{
       const rows=await sbFetchWhere('drivers',[['dispatcher_token','eq',token]]);
-      const m=rows.find(d=>d.dispatcher_token===token&&d.position==='spedytor'&&!d.deleted);
-      if(!m||m.status==='nieaktywny'||(m.employment_end&&m.employment_end<today())){setSt('bad');return;}
+      const m=rows.find(d=>d.dispatcher_token===token&&!d.deleted);
+      if(!m){setWhy('Nie znaleziono pracownika z tym linkiem. Zapisz kartę pracownika w Kadrach i skopiuj link jeszcze raz.');setSt('bad');return;}
+      if(m.position!=='spedytor'){setWhy('Pracownik nie ma ustawionego stanowiska „Spedytor”.');setSt('bad');return;}
+      if(m.status==='nieaktywny'){setWhy('Status pracownika to „Nieaktywny” — ustaw „Aktywny”.');setSt('bad');return;}
+      if(m.employment_end&&m.employment_end<today()){setWhy('Data końca zatrudnienia ('+m.employment_end+') już minęła.');setSt('bad');return;}
       const all=await sbFetch('drivers',{light:true});
       const cs=(all||[]).filter(d=>!d.deleted&&d.position!=='spedytor').map(d=>`${d.first_name||''} ${d.last_name||''}`.trim()).filter(Boolean).map(name=>({name,key:StarMessenger.threadKey(name)}));
       setMe(m);setContacts(cs);setSt('ok');
@@ -14860,7 +14863,7 @@ const DispatcherShell=({token})=>{
   const cfg=useMemo(()=>me?{sbUrl:SB_URL,sbKey:SB_KEY,role:'dispatcher',selfName:name,contacts,vapidPublicKey:MSG_VAPID_PUBLIC||undefined,swUrl:MSG_SW_URL,translate:msgTranslate}:null,[me&&me.id,name,JSON.stringify(contacts.map(c=>c.key))]);
   const wrap=child=><div data-testid="disp-shell" style={{position:'fixed',inset:0,display:'flex',flexDirection:'column',background:'var(--bg)',color:'var(--tx,#fff)'}}>{child}</div>;
   if(st==='loading')return wrap(<div style={{margin:'auto',fontSize:13,opacity:.7}}>Ładowanie…</div>);
-  if(st==='bad'||st==='err')return wrap(<div style={{margin:'auto',textAlign:'center',padding:24,maxWidth:340}}><i className="ti ti-link-off" style={{fontSize:34,opacity:.6}}/><div style={{fontSize:15,fontWeight:600,margin:'10px 0 6px'}}>{st==='bad'?'Link jest nieaktywny':'Brak połączenia'}</div><div style={{fontSize:12,opacity:.75,marginBottom:12}}>{st==='bad'?'Poproś administratora o nowy link (Kadry → Twoja karta).':'Sprawdź internet i spróbuj ponownie.'}</div><button style={C.btn} onClick={load}>Spróbuj ponownie</button></div>);
+  if(st==='bad'||st==='err')return wrap(<div style={{margin:'auto',textAlign:'center',padding:24,maxWidth:340}}><i className="ti ti-link-off" style={{fontSize:34,opacity:.6}}/><div style={{fontSize:15,fontWeight:600,margin:'10px 0 6px'}}>{st==='bad'?'Link jest nieaktywny':'Brak połączenia'}</div><div style={{fontSize:12,opacity:.75,marginBottom:12}}>{st==='bad'?(why||'Poproś administratora o nowy link (Kadry → Twoja karta).'):'Sprawdź internet i spróbuj ponownie.'}</div><button style={C.btn} onClick={load}>Spróbuj ponownie</button></div>);
   if(DISP_LINK_TEST)return wrap(<div data-testid="disp-test" style={{margin:'auto',fontSize:22,fontWeight:600}}>test linka</div>);
   return wrap(<>
     <div style={{display:'flex',alignItems:'center',gap:8,padding:'max(8px,env(safe-area-inset-top)) 12px 8px',borderBottom:'0.5px solid rgba(128,128,128,.3)'}}>
