@@ -5486,7 +5486,7 @@ const Orders=props=>{
 // ╚════════════════════════════════════════════════════════════════════════════╝
 const OrdersListLimited=({db})=>{
   const [orders,setOrders]=db.orders;const [contractors]=db.contractors;const [invoices]=db.invoices;
-  const [prevId,setPrevId]=useState(null);const [mounted,setMounted]=useState(false);
+  const [prevId,setPrevId]=useState(null);const [mounted,setMounted]=useState(false);const [pdfPreview,setPdfPreview]=useState(null);
   const [q,setQ]=useState('');const [all,setAll]=useState(false);const [adding,setAdding]=useState(false);
   const [month,setMonth]=useState(today().slice(0,7));
   const cname=id=>{const c=(contractors||[]).find(x=>x.id===id);return c?(c.name||c.short_name||''):'';};
@@ -5496,7 +5496,7 @@ const OrdersListLimited=({db})=>{
       if(!all){const d=(o.load_date||o.unload_date||'').slice(0,7);if(d!==month)return false;}
       if(!qq)return true;
       const li=invForOrder(o,invoices||[]);
-      return [o.order_number,o.number,o.vehicle_reg,o.driver_name,cname(o.client_id),li&&li.number].some(v=>String(v||'').toLowerCase().includes(qq));
+      return [o.order_number,o.number,o.vehicle_reg,o.driver_name,li&&li.number].some(v=>String(v||'').toLowerCase().includes(qq));
     }).sort((a,b)=>String(b.load_date||'').localeCompare(String(a.load_date||'')));
   },[orders,invoices,contractors,q,all,month]);
   const setDocs=(id,v)=>setOrders(p=>p.map(o=>o.id===id?{...o,docs_received:v}:o));
@@ -5510,26 +5510,32 @@ const OrdersListLimited=({db})=>{
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
       <input type="month" data-testid="ol-month" style={{...C.inp,width:'auto'}} value={month} disabled={all} onChange={e=>setMonth(e.target.value)}/>
       <label style={{display:'flex',gap:5,alignItems:'center',fontSize:12}}><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> wszystkie miesiące</label>
-      <input data-testid="ol-search" style={{...C.inp,width:230}} placeholder="Szukaj: nr zlecenia, kontrahent, pojazd, faktura…" value={q} onChange={e=>setQ(e.target.value)}/>
+      <input data-testid="ol-search" style={{...C.inp,width:230}} placeholder="Szukaj: nr zlecenia, pojazd, kierowca, faktura…" value={q} onChange={e=>setQ(e.target.value)}/>
       <span style={{fontSize:11,opacity:.65}}>{rows.length} zleceń</span>
     </div>
     <div style={{...C.card,overflowX:'auto'}}>
       <table style={{width:'100%',borderCollapse:'collapse'}}>
-        <thead><tr>{['Nr zlecenia','Kontrahent','Załadunek','Rozładunek','Pojazd','Kierowca','Faktura','Dokumenty otrzymano','Status'].map(h=><th key={h} style={C.th}>{h}</th>)}</tr></thead>
+        <thead><tr>{['Nr zlecenia','Załadunek','Rozładunek','Pojazd','Kierowca','Zlecenie PDF','Faktura','Doręczenie dokumentów','Status'].map(h=><th key={h} style={C.th}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(o=>{const li=invForOrder(o,invoices||[]);return<tr key={o.id} data-testid="ol-row">
           <td style={{...C.td,fontFamily:'monospace',fontSize:11}}>{o.order_number||o.number||'–'}</td>
-          <td style={C.td}>{cname(o.client_id)||'–'}</td>
           <td style={C.td}>{o.load_date||'–'}</td>
           <td style={C.td}>{o.unload_date||'–'}</td>
           <td style={{...C.td,fontWeight:500}}>{o.vehicle_reg||'–'}</td>
           <td style={C.td}>{o.driver_name||'–'}</td>
+          <td style={C.td}>{o.order_pdf_page1?<button type="button" data-testid="ol-pdf" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} title="Podgląd zlecenia (1. strona)" onClick={()=>setPdfPreview({img:o.order_pdf_page1,name:o.order_pdf_name||o.order_number})}><i className="ti ti-file-type-pdf"/></button>:<span style={{opacity:.4}}>–</span>}</td>
           <td style={C.td}>{li?<span style={{display:'inline-flex',alignItems:'center',gap:5}}><span style={{fontFamily:'monospace',fontSize:11,color:'#3B6D11'}}>{li.number}</span><button type="button" data-testid="ol-inv" title="Podgląd faktury" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} onClick={()=>openPrev(li.id)}><i className="ti ti-eye"/></button></span>:<span style={{opacity:.5,fontSize:11}}>brak faktury</span>}</td>
-          <td style={C.td} data-testid="ol-docs">{o.docs_received?<span style={{color:'#3FB27F',fontWeight:500}}><i className="ti ti-circle-check"/> {o.docs_received}</span>:<span style={{opacity:.55,fontSize:11}}>nie otrzymano</span>}</td>
+          <td style={C.td} data-testid="ol-docs">{li&&li.delivery_date?<span style={{display:'inline-flex',alignItems:'center',gap:6}}><span style={{display:'inline-block',width:8,height:8,borderRadius:'50%',background:'#EF9F27'}}/>{li.delivery_date}</span>:<span style={{opacity:.5}}>–</span>}</td>
           <td style={C.td}><span style={bdg(o.status==='zakończone'?'green':o.status==='w realizacji'?'amber':o.status==='anulowane'?'red':'blue')}>{o.status||'nowe'}</span></td>
         </tr>;})}</tbody>
       </table>
       {rows.length===0&&<div style={{textAlign:'center',padding:20,opacity:.6,fontSize:12}}>Brak zleceń dla wybranych filtrów.</div>}
     </div>
+    {pdfPreview&&<div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.6)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:10000}} onClick={()=>setPdfPreview(null)}>
+      <div style={{background:'#FEFEFE',color:'#1a2230',borderRadius:14,padding:18,maxWidth:660,width:'95%',maxHeight:'90vh',overflowY:'auto'}} onClick={e=>e.stopPropagation()}>
+        <div style={{display:'flex',justifyContent:'space-between',marginBottom:10}}><span style={{fontSize:12,fontWeight:500}}>{pdfPreview.name}</span><button style={{...C.btn,padding:'2px 5px'}} onClick={()=>setPdfPreview(null)}><i className="ti ti-x"/></button></div>
+        <img src={pdfPreview.img} style={{width:'100%',borderRadius:7}}/>
+      </div>
+    </div>}
     {mounted&&<Invoices previewOnly db={db} openPreviewId={prevId} onPreviewOpened={()=>setPrevId(null)}/>}
   </div>;
 };
@@ -14271,7 +14277,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r185</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r186</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
