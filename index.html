@@ -5540,7 +5540,7 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
   </div>);
 };
 const OverpayPanel=({db,readOnly})=>{
-  const [ovp,setOvp]=db.overpayments;const [contractors]=db.contractors;
+  const [ovp,setOvp]=db.overpayments;const [ordersAll]=db.orders;const [contractors]=db.contractors;
   const list=Array.isArray(ovp)?ovp:[];
   const [form,setForm]=useState({date:today(),client_name:'',amount:'',currency:'EUR',note:''});const [open,setOpen]=useState(false);const [neg,setNeg]=useState(false);
   const sorted=[...list].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.id).localeCompare(String(a.id)));
@@ -5570,7 +5570,7 @@ const OverpayPanel=({db,readOnly})=>{
         <button data-testid="ovp-add" type="button" style={C.btnP} onClick={()=>add(neg?-1:1)}><i className="ti ti-check"/> Zapisz</button>
       </div>
     </div>}
-    {list.some(e=>e.client_name)&&<div style={{...C.card,marginBottom:12}}>
+    {!readOnly&&list.some(e=>e.client_name)&&<div style={{...C.card,marginBottom:12}}>
       <div style={{fontSize:12,fontWeight:600,marginBottom:6}}>Stan per klient</div>
       <table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Klient','Stan'].map(h=><th key={h} style={C.th}>{h}</th>)}</tr></thead><tbody>
         {Object.entries(byClient).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,n])=>{const [cl,c]=k.split('|');return<tr key={k}><td style={C.td}>{cl}</td><td style={{...C.td,fontWeight:600,color:col(n)}}>{n.toFixed(2)} {OVP_SYM[c]||c}</td></tr>;})}
@@ -5579,9 +5579,9 @@ const OverpayPanel=({db,readOnly})=>{
     <div style={C.card}>
       <div style={{fontSize:12,fontWeight:600,marginBottom:6}}>Historia nadpłat</div>
       {sorted.length===0?<div style={{color:'#888',fontSize:12,padding:12}}>Brak wpisów.</div>
-      :<table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Data','Klient','Zlecenie','Kwota','Notatka',''].map(h=><th key={h} style={C.th}>{h}</th>)}</tr></thead><tbody>
+      :<table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Data',...(readOnly?[]:['Klient']),'Zlecenie','Pojazd','Kierowca','Kwota','Notatka',''].map(h=><th key={h} style={C.th}>{h}</th>)}</tr></thead><tbody>
         {sorted.map(e=>{const a=ovpNum(e.amount);return<tr key={e.id} data-testid="ovp-row">
-          <td style={{...C.td,whiteSpace:'nowrap'}}>{e.date||'–'}</td><td style={C.td}>{e.client_name||'–'}</td><td style={{...C.td,fontFamily:'monospace',fontSize:11}}>{e.order_number||'(ręcznie)'}</td>
+          <td style={{...C.td,whiteSpace:'nowrap'}}>{e.date||'–'}</td>{!readOnly&&<td style={C.td}>{e.client_name||'–'}</td>}<td style={{...C.td,fontFamily:'monospace',fontSize:11}}>{e.order_number||'(ręcznie)'}</td>{(()=>{const od=(ordersAll||[]).find(x=>(e.order_id&&x.id===e.order_id)||(e.order_number&&(x.order_number===e.order_number||x.number===e.order_number)));return<><td data-testid="ovp-veh" style={{...C.td,fontWeight:500,whiteSpace:'nowrap'}}>{(od&&od.vehicle_reg)||'–'}</td><td data-testid="ovp-drv" style={{...C.td,whiteSpace:'nowrap'}}>{(od&&od.driver_name)||'–'}</td></>;})()}
           <td style={{...C.td,fontWeight:600,color:col(a),whiteSpace:'nowrap'}}>{ovpFmt(a)} {OVP_SYM[e.currency||'EUR']||e.currency}</td><td style={C.td}>{e.note||''}</td>
           <td style={{...C.td,textAlign:'right'}}>{!readOnly&&<button style={{...C.btn,color:'#A32D2D'}} onClick={()=>del(e)} title="Usuń wpis"><i className="ti ti-trash"/></button>}</td></tr>;})}
       </tbody></table>}
@@ -5606,22 +5606,24 @@ const Orders=props=>{
 // ║ żadnym innym miejscu, także w przyszłych funkcjach. Dotyczy też kosztów,     ║
 // ║ marż i sum, z których zysk da się wyliczyć. Zob. CLAUDE.md w repozytorium.   ║
 // ╚════════════════════════════════════════════════════════════════════════════╝
+const shiftMonth=(ym,d)=>{const [y,m]=ym.split('-').map(Number);const t=new Date(y,m-1+d,1);return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');};
+const monthLabel=ym=>{const [y,m]=ym.split('-').map(Number);return new Date(y,m-1,1).toLocaleDateString('pl-PL',{month:'long',year:'numeric'});};
 const OrdersListLimited=({db})=>{
   const [orders,setOrders]=db.orders;const [contractors]=db.contractors;const [invoices]=db.invoices;
   const [prevId,setPrevId]=useState(null);const [mounted,setMounted]=useState(false);const [pdfPreview,setPdfPreview]=useState(null);
   const [showAll,setShowAll]=useLS('ol.addr.all',false);const [openRows,setOpenRows]=useState({});
-  const [q,setQ]=useState('');const [all,setAll]=useState(false);const [adding,setAdding]=useState(false);
+  const [q,setQ]=useState('');const [adding,setAdding]=useState(false);
   const [month,setMonth]=useState(today().slice(0,7));
   const cname=id=>{const c=(contractors||[]).find(x=>x.id===id);return c?(c.name||c.short_name||''):'';};
   const rows=useMemo(()=>{
     const qq=q.trim().toLowerCase();
     return (orders||[]).filter(o=>{
-      if(!all){const d=(o.load_date||o.unload_date||'').slice(0,7);if(d!==month)return false;}
+      if(!qq){const d=(o.load_date||o.unload_date||'').slice(0,7);if(d!==month)return false;}
       if(!qq)return true;
       const li=invForOrder(o,invoices||[]);
       return [o.order_number,o.number,o.vehicle_reg,o.driver_name,li&&li.number].some(v=>String(v||'').toLowerCase().includes(qq));
     }).sort((a,b)=>String(b.load_date||'').localeCompare(String(a.load_date||'')));
-  },[orders,invoices,contractors,q,all,month]);
+  },[orders,invoices,contractors,q,month]);
   const setDocs=(id,v)=>setOrders(p=>p.map(o=>o.id===id?{...o,docs_received:v}:o));
   const openPrev=id=>{setMounted(true);setPrevId(id);};
   return<div data-testid="ord-limited">
@@ -5632,10 +5634,13 @@ const OrdersListLimited=({db})=>{
     </div>
     {adding&&<Modal title="Dodaj zlecenie" onClose={()=>setAdding(false)} full><div data-testid="ol-add-panel"><OrderPdfPanel db={db} drop onSaved={()=>setAdding(false)}/></div></Modal>}
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
-      <input type="month" data-testid="ol-month" style={{...C.inp,width:'auto'}} value={month} disabled={all} onChange={e=>setMonth(e.target.value)}/>
-      <label style={{display:'flex',gap:5,alignItems:'center',fontSize:12}}><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> wszystkie miesiące</label>
+      <div style={{display:'inline-flex',alignItems:'center',gap:4,opacity:q.trim()?.45:1}} title={q.trim()?'Przy wyszukiwaniu przeszukiwane są wszystkie miesiące':''}>
+        <button type="button" data-testid="ol-prev" style={{...C.btn,padding:'5px 9px'}} onClick={()=>setMonth(m=>shiftMonth(m,-1))} title="Poprzedni miesiąc"><i className="ti ti-chevron-left"/></button>
+        <span data-testid="ol-month" style={{minWidth:130,textAlign:'center',fontSize:13,fontWeight:600,textTransform:'capitalize'}}>{monthLabel(month)}</span>
+        <button type="button" data-testid="ol-next" style={{...C.btn,padding:'5px 9px'}} onClick={()=>setMonth(m=>shiftMonth(m,1))} title="Następny miesiąc"><i className="ti ti-chevron-right"/></button>
+      </div>
       <input data-testid="ol-search" style={{...C.inp,width:230}} placeholder="Szukaj: nr zlecenia, pojazd, kierowca, faktura…" value={q} onChange={e=>setQ(e.target.value)}/>
-      <span style={{fontSize:11,opacity:.65}}>{rows.length} zleceń</span>
+      <span data-testid="ol-count" style={{marginLeft:'auto',fontSize:12,opacity:.7}}>{rows.length} zleceń</span>
     </div>
     <div style={{...C.card,overflowX:'auto'}}>
       <table style={{width:'100%',borderCollapse:'collapse'}}>
@@ -14412,7 +14417,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r214</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r216</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
