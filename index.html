@@ -11338,64 +11338,103 @@ const lpPack=(space,items)=>{
   best.total=list.length;
   return best;
 };
+const LpNum=({value,onCommit,style,testid,min})=>{
+  const sv=v=>v==null?'':String(v);
+  const [t,setT]=useState(sv(value));const fo=useRef(false);
+  useEffect(()=>{if(!fo.current)setT(sv(value));},[value]);
+  const commit=()=>{if(t!==sv(value))onCommit(t);};
+  return<input data-testid={testid} type="number" min={min} style={style} value={t} onFocus={()=>{fo.current=true;}} onChange={e=>setT(e.target.value)} onBlur={()=>{fo.current=false;commit();}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();}}}/>;
+};
 const LoadPlanner=()=>{
+  const [mode,setMode]=useLS('lp.mode','3d');
   const [space,setSpace]=useLS('lp.space',{name:'Naczepa 13,6 m',l:1360,w:245,h:270});
   const [items,setItems]=useLS('lp.items',[{id:'i1',label:'EUR 120×80',l:120,w:80,h:150,qty:20,stackable:false,rot:true,stop:1}]);
   const [tpls,setTpls]=useLS('lp.tpls',[]);
   const [view,setView]=useState('top');
+  const [hl,setHl]=useState(0);
+  const d3=mode!=='2d';
   const nid=()=>'i'+Math.random().toString(36).slice(2,8);
   const upd=(id,k,v)=>setItems(p=>p.map(x=>x.id===id?{...x,[k]:v}:x));
-  const num=v=>v===''?'':v;
-  const res=useMemo(()=>lpPack(space,items.filter(i=>+i.l>0&&+i.w>0&&+i.h>0)),[JSON.stringify(space),JSON.stringify(items)]);
-  const invalid=items.filter(i=>!(+i.l>0&&+i.w>0&&+i.h>0));
+  const okItem=i=>+i.l>0&&+i.w>0&&(!d3||+i.h>0);
+  const spaceEff=useMemo(()=>({...space,h:d3?+space.h:1000}),[JSON.stringify(space),d3]);
+  const res=useMemo(()=>{
+    if(!(+space.l>0&&+space.w>0&&(!d3||+space.h>0)))return null;
+    const it=items.filter(okItem).map(i=>d3?i:{...i,h:1,stackable:false});
+    return lpPack(spaceEff,it);
+  },[JSON.stringify(spaceEff),JSON.stringify(items),d3]);
+  const invalid=items.filter(i=>!okItem(i));
   const allSpaces=[...LP_SPACES.map(x=>({name:x[0],l:x[1],w:x[2],h:x[3]})),...tpls];
-  const stops=Math.max(1,...items.map(i=>Math.floor(+i.stop||1)));
   const inp={...C.inp,padding:'4px 6px',fontSize:12,minWidth:0};
-  const sp={...space};const L=+sp.l||1,W=+sp.w||1,H=+sp.h||1;
+  const L=+space.l||1,W=+space.w||1,H=+space.h||1;
   const col=s=>LP_STOP_COL[(Math.max(1,s)-1)%LP_STOP_COL.length];
   const placed=res?res.placed:[];
-  const maxUsed=res?res.used:0;
-  const fs=Math.max(7,Math.min(L,W)*0.07);
-  const Top=()=><svg data-testid="lp-top" viewBox={`-30 -30 ${L+60} ${W+60}`} style={{width:'100%',background:'rgba(128,128,128,.08)',borderRadius:8}}>
-    <rect x="0" y="0" width={L} height={W} fill="none" stroke="#8aa0b8" strokeWidth={Math.max(2,L/400)}/>
-    <text x="4" y="-8" fontSize={fs} fill="currentColor" opacity=".7">◀ KABINA</text><text x={L-4} y="-8" fontSize={fs} fill="currentColor" opacity=".7" textAnchor="end">TYŁ (drzwi) ▶</text>
-    {placed.slice().sort((a,b)=>a.z-b.z).map((p,i)=><g key={i}><rect x={p.x} y={p.y} width={p.l} height={p.w} fill={col(p.stop)} fillOpacity={p.z>0?.95:.7} stroke={p.z>0?'#fff':'#0008'} strokeWidth={p.z>0?2.5:1}/>
-      <text x={p.x+p.l/2} y={p.y+p.w/2+fs/3} fontSize={fs} textAnchor="middle" fill="#fff" fontWeight="700">{p.n}{p.z>0?'↑':''}</text><title>{`#${p.n} ${p.label} ${p.l}×${p.w}×${p.h} · przystanek ${p.stop} · poz. x${Math.round(p.x)} y${Math.round(p.y)} z${Math.round(p.z)}`}</title></g>)}
+  const unpl=res?res.unplaced:[];
+  const fs=Math.max(7,Math.min(Math.max(L,W)*0.03,Math.min(L,W)*0.09));
+  const mg=fs*3.6;
+  const curView=d3?view:'top';
+  const H2=curView==='top'?W:H;
+  const Frame=({children,vh})=><svg data-testid={curView==='top'?'lp-top':'lp-side'} viewBox={`${-mg} ${-mg} ${L+mg+fs*1.5} ${vh+mg+fs*1.5}`} style={{width:'100%',background:'rgba(128,128,128,.08)',borderRadius:8}}>
+    <text x="0" y={-fs*2.7} fontSize={fs*1.1} fill="currentColor" opacity=".6">◀ KABINA</text><text x={L} y={-fs*2.7} fontSize={fs*1.1} fill="currentColor" opacity=".6" textAnchor="end">TYŁ (drzwi) ▶</text>
+    <g stroke="currentColor" strokeWidth={fs*0.08} opacity=".7" fill="none"><line x1="0" y1={-fs*0.9} x2={L} y2={-fs*0.9}/><line x1="0" y1={-fs*1.2} x2="0" y2={-fs*0.6}/><line x1={L} y1={-fs*1.2} x2={L} y2={-fs*0.6}/><line x1={-fs*0.9} y1="0" x2={-fs*0.9} y2={vh}/><line x1={-fs*1.2} y1="0" x2={-fs*0.6} y2="0"/><line x1={-fs*1.2} y1={vh} x2={-fs*0.6} y2={vh}/></g>
+    <text data-testid="lp-dim-top" x={L/2} y={-fs*1.25} fontSize={fs} textAnchor="middle" fill="currentColor" fontWeight="700">{Math.round(L)} cm</text>
+    <text data-testid="lp-dim-left" x={-fs*1.35} y={vh/2} fontSize={fs} textAnchor="middle" fill="currentColor" fontWeight="700" transform={`rotate(-90 ${-fs*1.35} ${vh/2})`}>{Math.round(vh)} cm</text>
+    <rect x="0" y="0" width={L} height={vh} fill="none" stroke="#8aa0b8" strokeWidth={Math.max(2,L/400)}/>
+    {children}
   </svg>;
-  const Side=()=><svg data-testid="lp-side" viewBox={`-30 -30 ${L+60} ${H+60}`} style={{width:'100%',background:'rgba(128,128,128,.08)',borderRadius:8}}>
-    <rect x="0" y="0" width={L} height={H} fill="none" stroke="#8aa0b8" strokeWidth={Math.max(2,L/400)}/>
-    <text x="4" y="-8" fontSize={fs} fill="currentColor" opacity=".7">◀ KABINA</text><text x={L-4} y="-8" fontSize={fs} fill="currentColor" opacity=".7" textAnchor="end">TYŁ (drzwi) ▶</text>
-    {placed.slice().sort((a,b)=>b.y-a.y).map((p,i)=><g key={i}><rect x={p.x} y={H-p.z-p.h} width={p.l} height={p.h} fill={col(p.stop)} fillOpacity=".55" stroke="#0008" strokeWidth="1"/><text x={p.x+p.l/2} y={H-p.z-p.h/2+fs/3} fontSize={fs} textAnchor="middle" fill="#fff" fontWeight="700">{p.n}</text><title>{`#${p.n} ${p.label} · przystanek ${p.stop}`}</title></g>)}
-  </svg>;
+  const Pal=({p,x,y,w,h,dims,up})=>{
+    const nf=Math.min(fs*1.25,w*0.34,h*0.42),df=nf*0.62;
+    const showD=h>=nf*2.1&&w>=df*6;
+    const cy=y+h/2;
+    return<g key={p.n} onMouseEnter={()=>setHl(p.n)} onMouseLeave={()=>setHl(0)}>
+      <rect x={x} y={y} width={w} height={h} fill={col(p.stop)} fillOpacity={up?.95:.7} stroke={hl===p.n?'#FFD400':up?'#fff':'#0008'} strokeWidth={hl===p.n?Math.max(3,fs*0.25):up?2.5:1}/>
+      <text x={x+w/2} y={showD?cy-nf*0.05:cy+nf*0.35} fontSize={nf} textAnchor="middle" fill="#fff" fontWeight="700">{p.n}{up?'↑':''}</text>
+      {showD&&<text x={x+w/2} y={cy+nf*0.8} fontSize={df} textAnchor="middle" fill="#fff" opacity=".92">{dims}</text>}
+      <title>{`#${p.n} ${p.label} ${p.l}×${p.w}${d3?'×'+p.h:''} · rozładunek ${p.stop} · poz. x${Math.round(p.x)} y${Math.round(p.y)}${d3?' z'+Math.round(p.z):''}`}</title></g>;
+  };
+  const Top=()=>Frame({vh:W,children:placed.slice().sort((a,b)=>a.z-b.z).map(p=>Pal({p,x:p.x,y:p.y,w:p.l,h:p.w,dims:p.l+'×'+p.w,up:p.z>0}))});
+  const Side=()=>Frame({vh:H,children:placed.slice().sort((a,b)=>b.y-a.y).map(p=>Pal({p,x:p.x,y:H-p.z-p.h,w:p.l,h:p.h,dims:p.l+'×'+p.h}))});
+  const nums=id=>({ok:placed.filter(p=>p.id===id).map(p=>p.n).sort((a,b)=>a-b),no:unpl.filter(u=>u.id===id).map(u=>u.n).sort((a,b)=>a-b)});
+  const stopsUsed=[...new Set(placed.concat(unpl).map(p=>p.stop))].sort((a,b)=>a-b);
+  const floorPct=res?placed.reduce((s,p)=>s+p.l*p.w,0)/(L*W)*100*(d3?1:1):0;
+  const floorOnly=placed.filter(p=>p.z<0.01).reduce((s,p)=>s+p.l*p.w,0)/(L*W)*100;
   return<div data-testid="load-planner">
-    <div style={{display:'grid',gridTemplateColumns:'minmax(300px,420px) 1fr',gap:14,alignItems:'start'}}>
+    <div style={{display:'grid',gridTemplateColumns:'minmax(310px,430px) 1fr',gap:14,alignItems:'start'}}>
       <div>
         <div style={{...C.card,padding:'12px 14px'}}>
+          <div style={{display:'flex',gap:6,marginBottom:10}}>
+            <button type="button" data-testid="lp-mode-2d" style={{...(d3?C.btn:C.btnP),flex:1,justifyContent:'center',fontSize:12}} onClick={()=>{setMode('2d');setView('top');}}><i className="ti ti-layout-board"/> 2D (tylko podłoga)</button>
+            <button type="button" data-testid="lp-mode-3d" style={{...(d3?C.btnP:C.btn),flex:1,justifyContent:'center',fontSize:12}} onClick={()=>setMode('3d')}><i className="ti ti-box"/> 3D (z wysokością)</button>
+          </div>
           <div style={C.secT}>Przestrzeń ładunkowa (cm)</div>
-          <select data-testid="lp-preset" style={{...C.inp,marginBottom:6}} value="" onChange={e=>{const x=allSpaces[+e.target.value];if(x)setSpace({name:x.name,l:x.l,w:x.w,h:x.h});}}><option value="">Wybierz szablon…</option>{allSpaces.map((x,i)=><option key={i} value={i}>{x.name} ({x.l}×{x.w}×{x.h})</option>)}</select>
-          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:6}}>
-            {[['l','Długość'],['w','Szerokość'],['h','Wysokość']].map(([k,l])=><div key={k}><label style={C.lbl}>{l}</label><input data-testid={'lp-sp-'+k} type="number" style={inp} value={num(space[k])} onChange={e=>setSpace({...space,name:'Własna',[k]:e.target.value})}/></div>)}
+          <select data-testid="lp-preset" style={{...C.inp,marginBottom:6}} value="" onChange={e=>{const x=allSpaces[+e.target.value];if(x)setSpace({name:x.name,l:x.l,w:x.w,h:x.h});}}><option value="">Wybierz szablon…</option>{allSpaces.map((x,i)=><option key={i} value={i}>{x.name} ({x.l}×{x.w}{d3?'×'+x.h:''})</option>)}</select>
+          <div style={{display:'grid',gridTemplateColumns:d3?'1fr 1fr 1fr':'1fr 1fr',gap:6}}>
+            {[['l','Długość'],['w','Szerokość'],...(d3?[['h','Wysokość']]:[])].map(([k,l])=><div key={k}><label style={C.lbl}>{l}</label><LpNum testid={'lp-sp-'+k} style={inp} value={space[k]} onCommit={v=>setSpace({...space,name:'Własna',[k]:v})}/></div>)}
           </div>
           <div style={{display:'flex',gap:6,marginTop:8,flexWrap:'wrap'}}>
-            <button type="button" data-testid="lp-save-tpl" style={{...C.btn,fontSize:11}} onClick={()=>{const n=prompt('Nazwa szablonu:',space.name&&space.name!=='Własna'?space.name:'');if(!n)return;setTpls(p=>[...p.filter(x=>x.name!==n),{name:n,l:+space.l,w:+space.w,h:+space.h}]);}}><i className="ti ti-device-floppy"/> Zapisz jako szablon</button>
+            <button type="button" data-testid="lp-save-tpl" style={{...C.btn,fontSize:11}} onClick={()=>{const n=prompt('Nazwa szablonu:',space.name&&space.name!=='Własna'?space.name:'');if(!n)return;setTpls(p=>[...p.filter(x=>x.name!==n),{name:n,l:+space.l,w:+space.w,h:+space.h||270}]);}}><i className="ti ti-device-floppy"/> Zapisz jako szablon</button>
             {tpls.length>0&&<select style={{...C.inp,width:'auto',fontSize:11,padding:'2px 6px'}} value="" onChange={e=>{if(e.target.value!==''&&confirm('Usunąć szablon „'+tpls[+e.target.value].name+'”?'))setTpls(p=>p.filter((_,i)=>i!==+e.target.value));}}><option value="">Usuń szablon…</option>{tpls.map((x,i)=><option key={i} value={i}>{x.name}</option>)}</select>}
           </div>
         </div>
         <div style={{...C.card,padding:'12px 14px',marginTop:12}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><div style={C.secT}>Palety / ładunek (cm)</div>{items.length>0&&<button type="button" data-testid="lp-clear" style={{...C.btn,fontSize:10,padding:'2px 8px',color:'#E5484D'}} onClick={()=>{if(confirm('Usunąć wszystkie pozycje ładunku?'))setItems([]);}}><i className="ti ti-trash"/> Wyczyść wszystko</button>}</div>
-          <div style={{display:'flex',gap:5,flexWrap:'wrap',marginBottom:8}}>{LP_PALLETS.map(p=><button key={p[0]} type="button" data-testid="lp-addp" style={{...C.btn,fontSize:10,padding:'2px 7px'}} onClick={()=>setItems(a=>[...a,{id:nid(),label:p[0],l:p[1],w:p[2],h:p[3],qty:1,stackable:false,rot:true,stop:1}])}><i className="ti ti-plus"/> {p[0]}</button>)}<button type="button" data-testid="lp-addcustom" style={{...C.btn,fontSize:10,padding:'2px 7px'}} onClick={()=>setItems(a=>[...a,{id:nid(),label:'Własna',l:'',w:'',h:'',qty:1,stackable:true,rot:true,stop:1}])}><i className="ti ti-plus"/> Własny wymiar</button></div>
-          {items.map(i=><div key={i.id} data-testid="lp-item" style={{border:'0.5px solid rgba(128,128,128,.35)',borderRadius:8,padding:'6px 8px',marginBottom:6,borderLeft:'4px solid '+col(Math.floor(+i.stop)||1)}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><div style={C.secT}>Lista palet (cm)</div>{items.length>0&&<button type="button" data-testid="lp-clear" style={{...C.btn,fontSize:10,padding:'2px 8px',color:'#E5484D'}} onClick={()=>{if(confirm('Usunąć wszystkie pozycje ładunku?'))setItems([]);}}><i className="ti ti-trash"/> Wyczyść wszystko</button>}</div>
+          <div style={{display:'flex',gap:5,flexWrap:'wrap',marginBottom:8}}>{LP_PALLETS.map(p=><button key={p[0]} type="button" data-testid="lp-addp" style={{...C.btn,fontSize:10,padding:'2px 7px'}} onClick={()=>setItems(a=>[...a,{id:nid(),label:p[0],l:p[1],w:p[2],h:p[3],qty:1,stackable:false,rot:true,stop:1}])}><i className="ti ti-plus"/> {p[0]}</button>)}<button type="button" data-testid="lp-addcustom" style={{...C.btn,fontSize:10,padding:'2px 7px'}} onClick={()=>setItems(a=>[...a,{id:nid(),label:'Własna',l:'',w:'',h:d3?'':100,qty:1,stackable:true,rot:true,stop:1}])}><i className="ti ti-plus"/> Własny wymiar</button></div>
+          {items.map(i=>{const nn=nums(i.id);return<div key={i.id} data-testid="lp-item" style={{border:'0.5px solid rgba(128,128,128,.35)',borderRadius:8,padding:'6px 8px',marginBottom:6,borderLeft:'4px solid '+col(Math.floor(+i.stop)||1)}}>
             <div style={{display:'grid',gridTemplateColumns:'1fr auto',gap:6,marginBottom:4}}><input style={inp} placeholder="Nazwa" value={i.label} onChange={e=>upd(i.id,'label',e.target.value)}/><button type="button" data-testid="lp-del" style={{...C.btn,padding:'2px 8px',fontSize:11,color:'#E5484D'}} title="Usuń pozycję" onClick={()=>setItems(p=>p.filter(x=>x.id!==i.id))}><i className="ti ti-trash"/> Usuń</button></div>
-            <div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:4}}>
-              {[['l','Dł.'],['w','Szer.'],['h','Wys.'],['qty','Ilość'],['stop','Przyst.']].map(([k,l])=><div key={k}><div style={{fontSize:9,opacity:.65}}>{l}</div>{k==='qty'?<div style={{display:'flex',gap:2}}><button type="button" data-testid="lp-qminus" style={{...C.btn,padding:'0 6px',fontWeight:700}} onClick={()=>upd(i.id,'qty',Math.max(0,(+i.qty||0)-1))}>−</button><input data-testid="lp-i-qty" type="number" style={{...inp,minWidth:0,textAlign:'center'}} value={num(i[k])} onChange={e=>upd(i.id,k,e.target.value)}/><button type="button" data-testid="lp-qplus" style={{...C.btn,padding:'0 6px',fontWeight:700}} onClick={()=>upd(i.id,'qty',(+i.qty||0)+1)}>+</button></div>:<input data-testid={'lp-i-'+k} type="number" style={inp} value={num(i[k])} onChange={e=>upd(i.id,k,e.target.value)}/>}</div>)}
+            <div style={{display:'grid',gridTemplateColumns:d3?'repeat(3,1fr) 1.5fr 1fr':'repeat(2,1fr) 1.5fr 1fr',gap:4}}>
+              {[['l','Dł.'],['w','Szer.'],...(d3?[['h','Wys.']]:[]),['qty','Ilość'],['stop','Rozład.']].map(([k,l])=><div key={k}><div style={{fontSize:9,opacity:.65}}>{l}</div>{k==='qty'?<div style={{display:'flex',gap:2}}><button type="button" data-testid="lp-qminus" style={{...C.btn,padding:'0 6px',fontWeight:700}} onClick={()=>upd(i.id,'qty',Math.max(0,(+i.qty||0)-1))}>−</button><LpNum testid="lp-i-qty" style={{...inp,textAlign:'center'}} value={i.qty} onCommit={v=>upd(i.id,'qty',v)}/><button type="button" data-testid="lp-qplus" style={{...C.btn,padding:'0 6px',fontWeight:700}} onClick={()=>upd(i.id,'qty',(+i.qty||0)+1)}>+</button></div>:<LpNum testid={'lp-i-'+k} style={inp} value={i[k]} onCommit={v=>upd(i.id,k,v)}/>}</div>)}
             </div>
             <div style={{display:'flex',gap:12,marginTop:4,fontSize:11}}>
-              <label style={{display:'flex',gap:4,alignItems:'center'}}><input data-testid="lp-i-stack" type="checkbox" checked={i.stackable!==false} onChange={e=>upd(i.id,'stackable',e.target.checked)}/> piętrowalna</label>
+              {d3&&<label style={{display:'flex',gap:4,alignItems:'center'}}><input data-testid="lp-i-stack" type="checkbox" checked={i.stackable!==false} onChange={e=>upd(i.id,'stackable',e.target.checked)}/> piętrowalna</label>}
               <label style={{display:'flex',gap:4,alignItems:'center'}}><input data-testid="lp-i-rot" type="checkbox" checked={i.rot!==false} onChange={e=>upd(i.id,'rot',e.target.checked)}/> obrót dozwolony</label>
             </div>
-          </div>)}
-          {invalid.length>0&&<div style={{fontSize:11,color:'#E5484D'}}>Uzupełnij wymiary (dł., szer., wys.) pozycji: {invalid.map(i=>i.label||'?').join(', ')}</div>}
-          <div style={{fontSize:10,opacity:.6,marginTop:4}}>Przystanek: 1 = rozładunek jako pierwszy (bliżej drzwi). Wyższy numer wchodzi głębiej.</div>
+            {(nn.ok.length>0||nn.no.length>0)&&<div data-testid="lp-nums" style={{display:'flex',flexWrap:'wrap',gap:3,marginTop:5,alignItems:'center'}}>
+              <span style={{fontSize:9,opacity:.65}}>nr na planie:</span>
+              {nn.ok.map(n=><span key={n} data-testid="lp-num" onMouseEnter={()=>setHl(n)} onMouseLeave={()=>setHl(0)} style={{fontSize:10,fontWeight:700,padding:'0 5px',borderRadius:4,background:col(Math.floor(+i.stop)||1),color:'#fff',cursor:'default',outline:hl===n?'2px solid #FFD400':'none'}}>{n}</span>)}
+              {nn.no.map(n=><span key={n} data-testid="lp-num-no" title="Nie mieści się" style={{fontSize:10,fontWeight:700,padding:'0 5px',borderRadius:4,border:'1px solid #E5484D',color:'#E5484D'}}>{n}✗</span>)}
+            </div>}
+          </div>;})}
+          {invalid.length>0&&<div style={{fontSize:11,color:'#E5484D'}}>Uzupełnij wymiary ({d3?'dł., szer., wys.':'dł., szer.'}) pozycji: {invalid.map(i=>i.label||'?').join(', ')}</div>}
+          <div style={{fontSize:10,opacity:.6,marginTop:4}}>Zmiana wymiaru działa po Enter lub po przejściu do innego pola. „Rozład.” = kolejność rozładunku: 1 = pierwszy (bliżej drzwi), wyższy numer wchodzi głębiej.</div>
         </div>
       </div>
       <div>
@@ -11403,19 +11442,25 @@ const LoadPlanner=()=>{
           {!res?<div style={{fontSize:12,opacity:.65}}>Wpisz wymiary przestrzeni i dodaj palety — plan ułoży się automatycznie.</div>:<>
           <div data-testid="lp-summary" data-fit={res.unplaced.length?'no':'yes'} style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',marginBottom:8}}>
             <span style={{...bdg(res.unplaced.length?'red':'green'),fontSize:12,padding:'3px 10px'}}>{res.unplaced.length?'NIE MIEŚCI SIĘ — brakuje miejsca na '+res.unplaced.length+' z '+res.total:'Wszystko się mieści ('+res.total+' szt.)'}</span>
-            <span style={{fontSize:11,opacity:.8}}>zajęta długość: <b>{Math.round(res.used)} cm</b> z {Math.round(L)} · wolne: <b>{Math.max(0,Math.round(L-res.used))} cm</b> · objętość: <b>{res.volPct.toFixed(0)}%</b></span>
+            <span style={{fontSize:11,opacity:.8}}>zajęta długość: <b>{Math.round(res.used)} cm</b> z {Math.round(L)} · wolne: <b>{Math.max(0,Math.round(L-res.used))} cm</b> · {d3?<>objętość: <b>{res.volPct.toFixed(0)}%</b></>:<>podłoga: <b>{floorPct.toFixed(0)}%</b></>}</span>
           </div>
-          {res.violations.length>0&&<div data-testid="lp-warn" style={{fontSize:11,color:'#F0A020',marginBottom:6}}><i className="ti ti-alert-triangle"/> Kolejność rozładunku: {res.violations.length} palet(y) blokuje dojście do ładunku z wcześniejszego przystanku (np. #{res.violations[0].a.n} blokuje #{res.violations[0].b.n}). Zmień przystanki lub układ.</div>}
-          {res.unplaced.length>0&&<div data-testid="lp-unplaced" style={{fontSize:11,color:'#E5484D',marginBottom:6}}>Nie zmieściły się: {Object.entries(res.unplaced.reduce((m,u)=>{const k=u.label+' '+u.l+'×'+u.w+'×'+u.h+' (przyst. '+u.stop+')';m[k]=(m[k]||0)+1;return m;},{})).map(([k,v])=>v+'× '+k).join(', ')}</div>}
-          <div style={{display:'flex',gap:6,marginBottom:6}}><button type="button" data-testid="lp-view-top" style={{...(view==='top'?C.btnP:C.btn),fontSize:11,padding:'3px 10px'}} onClick={()=>setView('top')}>Widok z góry</button><button type="button" data-testid="lp-view-side" style={{...(view==='side'?C.btnP:C.btn),fontSize:11,padding:'3px 10px'}} onClick={()=>setView('side')}>Widok z boku</button></div>
-          {view==='top'?Top():Side()}
-          <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:8,fontSize:11}}>{Array.from({length:stops},(_,k)=>k+1).map(s=><span key={s} style={{display:'inline-flex',alignItems:'center',gap:4}}><span style={{width:12,height:12,borderRadius:3,background:col(s),display:'inline-block'}}/>przystanek {s}</span>)}<span style={{opacity:.6}}>· strzałka ↑ = paleta piętrowana</span></div>
+          {res.violations.length>0&&<div data-testid="lp-warn" style={{fontSize:11,color:'#F0A020',marginBottom:6}}><i className="ti ti-alert-triangle"/> Kolejność rozładunku: {res.violations.length} palet(y) blokuje dojście do ładunku z wcześniejszego rozładunku (np. #{res.violations[0].a.n} blokuje #{res.violations[0].b.n}). Zmień numery rozładunku lub układ.</div>}
+          {res.unplaced.length>0&&<div data-testid="lp-unplaced" style={{fontSize:11,color:'#E5484D',marginBottom:6}}>Nie zmieściły się: {Object.entries(res.unplaced.reduce((m,u)=>{const k=u.label+' '+u.l+'×'+u.w+(d3?'×'+u.h:'')+' (rozł. '+u.stop+')';m[k]=(m[k]||0)+1;return m;},{})).map(([k,v])=>v+'× '+k).join(', ')}</div>}
+          {d3&&<div style={{display:'flex',gap:6,marginBottom:6}}><button type="button" data-testid="lp-view-top" style={{...(view==='top'?C.btnP:C.btn),fontSize:11,padding:'3px 10px'}} onClick={()=>setView('top')}>Widok z góry</button><button type="button" data-testid="lp-view-side" style={{...(view==='side'?C.btnP:C.btn),fontSize:11,padding:'3px 10px'}} onClick={()=>setView('side')}>Widok z boku</button></div>}
+          {curView==='top'?Top():Side()}
+          {d3&&<div style={{fontSize:10,opacity:.6,marginTop:4}}>strzałka ↑ = paleta piętrowana (na innej)</div>}
           </>}
         </div>
-        {res&&res.placed.length>0&&<div style={{...C.card,padding:'12px 14px',marginTop:12}}>
-          <div style={C.secT}>Lista rozmieszczenia</div>
-          <div style={{overflowX:'auto'}}><table style={{width:'100%',fontSize:11,borderCollapse:'collapse'}}><thead><tr style={{textAlign:'left',opacity:.65}}><th>#</th><th>Ładunek</th><th>Wymiar</th><th>Przyst.</th><th>Od kabiny (cm)</th><th>Od lewej (cm)</th><th>Poziom</th><th></th></tr></thead>
-          <tbody>{res.placed.slice().sort((a,b)=>a.n-b.n).map(p=><tr key={p.n} style={{borderTop:'0.5px solid rgba(128,128,128,.25)'}}><td>{p.n}</td><td>{p.label}</td><td>{p.l}×{p.w}×{p.h}</td><td style={{color:col(p.stop),fontWeight:600}}>{p.stop}</td><td>{Math.round(p.x)}</td><td>{Math.round(p.y)}</td><td>{p.z>0?'piętro (z='+Math.round(p.z)+')':'podłoga'}</td><td><button type="button" data-testid="lp-pdel" style={{...C.btn,fontSize:10,padding:'1px 7px',color:'#E5484D'}} title="Usuń tę paletę z planu" onClick={()=>setItems(a=>a.map(x=>x.id===p.id?{...x,qty:Math.max(0,(+x.qty||0)-1)}:x).filter(x=>(+x.qty||0)>0||x.id!==p.id))}>Usuń</button></td></tr>)}</tbody></table></div>
+        {res&&stopsUsed.length>0&&<div data-testid="lp-order" style={{...C.card,padding:'12px 14px',marginTop:12}}>
+          <div style={C.secT}>Kolejność rozładunku</div>
+          <div style={{display:'flex',flexDirection:'column',gap:6}}>{stopsUsed.map((s,idx)=>{const ps=placed.filter(p=>p.stop===s).map(p=>p.n).sort((a,b)=>a-b);const us=unpl.filter(p=>p.stop===s).map(p=>p.n).sort((a,b)=>a-b);const xs=placed.filter(p=>p.stop===s);const from=xs.length?Math.round(Math.min(...xs.map(p=>p.x))):0,to=xs.length?Math.round(Math.max(...xs.map(p=>p.x+p.l))):0;
+            return<div key={s} style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',fontSize:12}}>
+              <span style={{width:22,height:22,borderRadius:11,background:col(s),color:'#fff',display:'inline-flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:11}}>{idx+1}</span>
+              <b>Rozładunek {s}{idx===0?' (pierwszy — przy drzwiach)':idx===stopsUsed.length-1&&stopsUsed.length>1?' (ostatni — najgłębiej)':''}</b>
+              <span style={{opacity:.8}}>{ps.length+us.length} szt.{xs.length?' · strefa '+from+'–'+to+' cm od kabiny':''}</span>
+              <span style={{display:'inline-flex',gap:3,flexWrap:'wrap'}}>{ps.map(n=><span key={n} onMouseEnter={()=>setHl(n)} onMouseLeave={()=>setHl(0)} style={{fontSize:10,fontWeight:700,padding:'0 5px',borderRadius:4,background:col(s),color:'#fff'}}>{n}</span>)}{us.map(n=><span key={n} style={{fontSize:10,fontWeight:700,padding:'0 5px',borderRadius:4,border:'1px solid #E5484D',color:'#E5484D'}}>{n}✗</span>)}</span>
+            </div>;})}</div>
+          <div style={{fontSize:10,opacity:.6,marginTop:6}}>Rozładunek rozpoczyna się od tyłu (drzwi). Paleta z późniejszego rozładunku jest zawsze głębiej i nigdy pod paletą z wcześniejszego.</div>
         </div>}
       </div>
     </div>
@@ -14012,7 +14057,7 @@ function App(){
       <div style={{padding:'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)'}}>
         <div style={{display:'flex',alignItems:'center',gap:8}}>
           <div style={{width:32,height:32,background:'#F5B800',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#101922',fontSize:17}}/></div>
-          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r168</div></div>
+          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r169</div></div>
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
