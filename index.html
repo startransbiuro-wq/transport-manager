@@ -14056,34 +14056,34 @@ function App({linkUser}){
   const bottomNavMods=visibleMods.filter(m=>m.mobile);
   return(<div style={C.app}>
     <SyncErrorBanner/>
-    {sideHidden&&<style>{'@media(min-width:769px){main header{padding-left:48px!important}}'}</style>}
-    {sideHidden&&<button type="button" data-testid="side-show" className="tm-desktop-only" title="Pokaż menu" onClick={()=>setSideHidden(false)} style={{position:'fixed',left:6,top:10,zIndex:50,width:30,height:30,borderRadius:8,border:'1px solid var(--side-bd,rgba(255,255,255,.2))',background:'var(--side,#101922)',color:'var(--side-tx,#fff)',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',backdropFilter:'blur(10px)'}}><i className="ti ti-chevrons-right" style={{fontSize:16}}/></button>}
-    {!sideHidden&&<aside style={{...C.sidebar,overflowY:'auto'}}>
-      <div style={{padding:'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
-        <button type="button" data-testid="side-hide" title="Schowaj menu" onClick={()=>setSideHidden(true)} style={{position:'absolute',top:8,right:8,width:24,height:24,borderRadius:6,border:'1px solid rgba(255,255,255,.15)',background:'rgba(255,255,255,.06)',color:'inherit',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',padding:0}}><i className="ti ti-chevrons-left" style={{fontSize:14}}/></button>
-        <div style={{display:'flex',alignItems:'center',gap:8}}>
-          <div style={{width:32,height:32,background:'#fff',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r172</div></div>
+    <div className="tm-desktop-only" style={{position:'relative',display:'flex',flexShrink:0}}>
+    <button type="button" data-testid="side-toggle" title={sideHidden?'Rozwiń menu':'Zwiń menu'} onClick={()=>setSideHidden(!sideHidden)} style={{position:'absolute',right:-11,top:'40%',zIndex:60,width:22,height:46,borderRadius:11,border:'1px solid var(--side-bd,rgba(255,255,255,.2))',background:'var(--side,#101922)',color:'var(--side-tx,#fff)',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',padding:0,boxShadow:'0 2px 10px rgba(0,0,0,.35)'}}><i className={'ti '+(sideHidden?'ti-chevron-right':'ti-chevron-left')} style={{fontSize:15}}/></button>
+    <aside style={{...C.sidebar,overflowY:'auto',overflowX:'hidden',width:sideHidden?58:216,transition:'width .18s'}}>
+      <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
+        <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
+          <div style={{width:32,height:32,flexShrink:0,background:'#fff',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r173</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
-        {visibleMods.map(m=><div key={m.id} style={C.nav(active===m.id)} onClick={()=>setActive(m.id)}><i className={`ti ${m.icon}`} style={{fontSize:14}}/>{m.label}{m.id==='komunikator'&&msgUnread>0&&<span style={{marginLeft:'auto',background:'#1F8F5F',color:'#fff',borderRadius:10,fontSize:10,fontWeight:700,padding:'1px 7px'}}>{msgUnread}</span>}</div>)}
+        {visibleMods.map(m=><div key={m.id} title={sideHidden?m.label:undefined} style={sideHidden?{...C.nav(active===m.id),justifyContent:'center',padding:'9px 0',margin:'1px 8px',position:'relative'}:C.nav(active===m.id)} onClick={()=>setActive(m.id)}><i className={`ti ${m.icon}`} style={{fontSize:sideHidden?17:14}}/>{!sideHidden&&m.label}{sideHidden&&m.id==='komunikator'&&msgUnread>0&&<span style={{position:'absolute',top:3,right:6,width:8,height:8,borderRadius:4,background:'#1F8F5F'}}/>}{!sideHidden&&m.id==='komunikator'&&msgUnread>0&&<span style={{marginLeft:'auto',background:'#1F8F5F',color:'#fff',borderRadius:10,fontSize:10,fontWeight:700,padding:'1px 7px'}}>{msgUnread}</span>}</div>)}
       </nav>
-      <div style={{padding:'12px 16px',borderTop:'1px solid rgba(255,255,255,0.07)',marginTop:'auto'}}>
-        <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:6}}>
+      <div style={{padding:sideHidden?'12px 0':'12px 16px',borderTop:'1px solid rgba(255,255,255,0.07)',marginTop:'auto'}}>
+        {!sideHidden&&<div style={{display:'flex',alignItems:'center',gap:6,marginBottom:6}}>
           <div style={{width:28,height:28,borderRadius:'50%',background:'rgba(255,255,255,0.12)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><i className="ti ti-user" style={{color:'#fff',fontSize:13}}/></div>
           <div style={{minWidth:0}}>
             <div style={{fontSize:12,fontWeight:600,color:'#fff',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{profile.full_name||profile.email}</div>
             <div style={{fontSize:9,color:'#888'}}><span style={bdg(isAdmin?'amber':'blue')}>{isAdmin?'Admin':'Pracownik'}</span></div>
           </div>
           {!linkUser&&<button style={{...C.btn,padding:'3px 6px',marginLeft:'auto',flexShrink:0,background:'rgba(255,255,255,0.08)',border:'1px solid rgba(255,255,255,0.12)',color:'#C5CEDA'}} title="Wyloguj" onClick={handleLogout}><i className="ti ti-logout"/></button>}
-        </div>
-        <div style={{display:'flex',alignItems:'center',gap:5,fontSize:10}}>
+        </div>}
+        <div style={{display:'flex',alignItems:'center',gap:5,fontSize:10,justifyContent:sideHidden?'center':'flex-start'}} title={sideHidden?(sbStatus==='ok'?'Supabase połączony':sbStatus==='error'?'Offline':'Łączenie...'):undefined}>
           <span style={{width:6,height:6,borderRadius:'50%',background:sbStatus==='ok'?'#3B6D11':sbStatus==='error'?'#A32D2D':'#EF9F27',display:'inline-block'}}/>
-          <span style={{color:sbStatus==='ok'?'#6FCF97':sbStatus==='error'?'#F28B82':'#F2C94C'}}>{sbStatus==='ok'?'Supabase połączony':sbStatus==='error'?'Offline':'Łączenie...'}</span>
+          {!sideHidden&&<span style={{color:sbStatus==='ok'?'#6FCF97':sbStatus==='error'?'#F28B82':'#F2C94C'}}>{sbStatus==='ok'?'Supabase połączony':sbStatus==='error'?'Offline':'Łączenie...'}</span>}
         </div>
       </div>
-    </aside>}
+    </aside>
+    </div>
 
     {/* Mobile menu — overlay + dropdown from top-right */}
     {isMobileMenuOpen&&<div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.4)',zIndex:1001}} onClick={()=>setMobileMenuOpen(false)}/>}
