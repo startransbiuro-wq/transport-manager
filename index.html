@@ -5347,6 +5347,16 @@ const AddrLinks=({text,compact,ellipsis})=>{
     </div>)}
   </div>;
 };
+// pole adresu: pokazuje rozpoznane adresy jako linki do Map Google (z uwagami); kliknięcie w tło pola przełącza na edycję tekstu
+const AddrField=({value,onChange,style})=>{
+  const [edit,setEdit]=useState(false);
+  const has=!!String(value||'').trim();
+  if(edit||!has)return <textarea autoFocus={edit} style={{...style,height:78,resize:'none',lineHeight:1.35}} value={value||''} onChange={e=>onChange(e.target.value)} onBlur={()=>setEdit(false)}/>;
+  return <div data-testid="addr-field" tabIndex={0} onFocus={e=>{if(e.target===e.currentTarget)setEdit(true);}} onClick={e=>{if(!e.target.closest('a'))setEdit(true);}} title="Kliknij w tło pola, aby edytować tekst" style={{...style,height:78,overflowY:'auto',cursor:'text',boxSizing:'border-box',position:'relative',paddingRight:26}}>
+    <AddrLinks text={value} compact/>
+    <i className="ti ti-pencil" style={{position:'absolute',right:8,top:8,opacity:.5,fontSize:13,pointerEvents:'none'}}/>
+  </div>;
+};
 // nawigacja po polach jak w Excelu: Enter / strzałki przechodzą między polami (onEnd — Enter w ostatnim polu)
 const gridNav=onEnd=>e=>{
   const t=e.target;const tag=t.tagName;
@@ -5425,14 +5435,15 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
   const field=(r,[k,label,type],span,startNew,bare)=>{
     const v=r[k]==null?'':r[k];
     let el;
-    if(type==='area')el=<textarea style={{...inp,height:78,resize:'vertical',lineHeight:1.35}} value={v} onChange={e=>setF(r._key,k,e.target.value)}/>;
+    if(type==='area'&&(k==='load_address'||k==='unload_address'))el=<AddrField value={v} onChange={val=>setF(r._key,k,val)} style={inp}/>;
+    else if(type==='area')el=<textarea style={{...inp,height:78,resize:'vertical',lineHeight:1.35}} value={v} onChange={e=>setF(r._key,k,e.target.value)}/>;
     else if(type==='driver')el=<select style={inp} value={v} onChange={e=>setF(r._key,k,e.target.value)}><option value="">—</option>{drvPick(drivers,v).map(d=>{const n=`${d.first_name} ${d.last_name}`;return<option key={d.id} value={n}>{n}</option>;})}{v&&!drivers.some(d=>`${d.first_name} ${d.last_name}`===v)&&<option value={v}>{v}</option>}</select>;
     else if(type==='vehicle')el=<select style={inp} value={v} onChange={e=>setF(r._key,k,e.target.value)}><option value="">—</option>{vehicles.map(x=><option key={x.id} value={x.registration}>{x.registration}</option>)}{v&&!vehicles.some(x=>x.registration===v)&&<option value={v}>{v} (brak w pojazdach)</option>}</select>;
     else if(type==='cur')el=<select style={inp} value={v||'EUR'} onChange={e=>setF(r._key,k,e.target.value)}><option>EUR</option><option>PLN</option><option>USD</option></select>;
     else if(type==='num')el=<input style={inp} type="number" step="0.01" value={v} onChange={e=>setF(r._key,k,e.target.value)} data-testid={'pf-'+k}/>;
     else if(type==='date')el=<input style={inp} type="date" value={v} onChange={e=>setF(r._key,k,e.target.value)}/>;
     else el=<input style={inp} value={v} onChange={e=>setF(r._key,k,e.target.value)} data-testid={'pf-'+k}/>;
-    return <div key={k} style={bare?{minWidth:0}:{gridColumn:(startNew?'1 / ':'')+'span '+(span||3),minWidth:0}}><label style={C.lbl}>{label}</label>{el}{(k==='load_address'||k==='unload_address')&&<AddrLinks text={v}/>}</div>;
+    return <div key={k} style={bare?{minWidth:0}:{gridColumn:(startNew?'1 / ':'')+'span '+(span||3),minWidth:0}}><label style={C.lbl}>{label}</label>{el}</div>;
   };
   const rateField=r=><div key="rate" style={{gridColumn:'span 4',minWidth:0,display:'flex',flexDirection:'column',alignItems:'flex-end'}}><div><label style={C.lbl}>Fracht i waluta</label><div style={{display:'flex',gap:6,alignItems:'center'}}>
     <input style={{...inp,width:'11ch',minWidth:110,flex:'0 0 auto',boxSizing:'content-box'}} type="number" step="0.01" value={r.rate==null?'':r.rate} onChange={e=>setF(r._key,'rate',e.target.value)} data-testid="pf-rate"/>
@@ -14346,7 +14357,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r196</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r197</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
