@@ -5609,6 +5609,7 @@ const Orders=props=>{
 const OrdersListLimited=({db})=>{
   const [orders,setOrders]=db.orders;const [contractors]=db.contractors;const [invoices]=db.invoices;
   const [prevId,setPrevId]=useState(null);const [mounted,setMounted]=useState(false);const [pdfPreview,setPdfPreview]=useState(null);
+  const [showLoad,setShowLoad]=useLS('ol.addr.load',false);const [showUnload,setShowUnload]=useLS('ol.addr.unload',false);
   const [q,setQ]=useState('');const [all,setAll]=useState(false);const [adding,setAdding]=useState(false);
   const [month,setMonth]=useState(today().slice(0,7));
   const cname=id=>{const c=(contractors||[]).find(x=>x.id===id);return c?(c.name||c.short_name||''):'';};
@@ -5637,11 +5638,13 @@ const OrdersListLimited=({db})=>{
     </div>
     <div style={{...C.card,overflowX:'auto'}}>
       <table style={{width:'100%',borderCollapse:'collapse'}}>
-        <thead><tr>{['Nr zlecenia','Załadunek','Rozładunek','Pojazd / kierowca','Zlecenie PDF','Faktura','Nadpłata','Uwagi'].map(h=><th key={h} style={{...C.th,padding:'9px 11px',whiteSpace:'nowrap',textAlign:'left'}}>{h}</th>)}</tr></thead>
+        <thead><tr>{['Nr zlecenia','Załadunek','Rozładunek','Pojazd / kierowca','Zlecenie PDF','Faktura','Nadpłata','Uwagi'].map(h=>{
+          const tg=h==='Załadunek'?[showLoad,setShowLoad,'załadunku']:h==='Rozładunek'?[showUnload,setShowUnload,'rozładunku']:null;
+          return<th key={h} style={{...C.th,padding:'9px 11px',whiteSpace:'nowrap',textAlign:'left'}}>{h}{tg&&<button type="button" data-testid={'ol-addr-'+(h==='Załadunek'?'load':'unload')} onClick={()=>tg[1](v=>!v)} title={(tg[0]?'Ukryj adresy ':'Pokaż adresy ')+tg[2]+' we wszystkich zleceniach'} style={{...C.btn,marginLeft:6,padding:'1px 5px',fontSize:13,verticalAlign:'middle',color:tg[0]?'#4C9AFF':'inherit',background:tg[0]?'rgba(76,154,255,.18)':undefined}}><i className={'ti '+(tg[0]?'ti-home-up':'ti-home-down')}/></button>}</th>;})}</tr></thead>
         <tbody>{rows.map(o=>{const li=invForOrder(o,invoices||[]);return<tr key={o.id} data-testid="ol-row">
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',fontFamily:'monospace',fontSize:11,whiteSpace:'nowrap'}}>{o.order_number||o.number||'–'}{(()=>{const li=invForOrder(o,invoices||[]);return li&&li.delivery_date?<span data-testid="ol-docs" title={'Dokumenty doręczono: '+li.delivery_date} style={{display:'inline-block',width:9,height:9,borderRadius:'50%',background:'#EF9F27',marginLeft:7,verticalAlign:'middle',cursor:'help',boxShadow:'0 0 0 2px rgba(239,159,39,.25)'}}/>:null;})()}</td>
-          <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:150,maxWidth:210}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.load_date||'–'}</div><AddrLinks compact text={o.load_address}/></td>
-          <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:150,maxWidth:210}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.unload_date||'–'}</div><AddrLinks compact text={o.unload_address}/></td>
+          <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:150,maxWidth:210}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.load_date||'–'}</div>{showLoad&&<AddrLinks compact text={o.load_address}/>}</td>
+          <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:150,maxWidth:210}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.unload_date||'–'}</div>{showUnload&&<AddrLinks compact text={o.unload_address}/>}</td>
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'nowrap'}}><div style={{fontWeight:500}}>{o.vehicle_reg||'–'}</div><div style={{fontSize:11,opacity:.75,marginTop:2}}>{o.driver_name||'–'}</div></td>
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top'}}>{o.order_pdf_page1?<button type="button" data-testid="ol-pdf" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} title="Podgląd zlecenia (1. strona)" onClick={()=>setPdfPreview({img:o.order_pdf_page1,name:o.order_pdf_name||o.order_number})}><i className="ti ti-file-type-pdf"/></button>:<span style={{opacity:.4}}>–</span>}</td>
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top'}}>{li?<span style={{display:'inline-flex',alignItems:'center',gap:5,whiteSpace:'nowrap'}}><span style={{fontFamily:'monospace',fontSize:11,color:'#3B6D11'}}>{li.number}</span><button type="button" data-testid="ol-inv" title="Podgląd faktury" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} onClick={()=>openPrev(li.id)}><i className="ti ti-eye"/></button></span>:<span style={{opacity:.5,fontSize:11}}>brak faktury</span>}</td>
@@ -14403,7 +14406,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r208</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r209</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
