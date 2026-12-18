@@ -5381,7 +5381,7 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
     setRows([]);setInfo({saved:news.length,ovp:entries.length});
   };
   const inp={...C.inp,padding:'5px 7px',fontSize:12};
-  const field=(r,[k,label,type],span,startNew)=>{
+  const field=(r,[k,label,type],span,startNew,bare)=>{
     const v=r[k]==null?'':r[k];
     let el;
     if(type==='area')el=<textarea style={{...inp,height:78,resize:'vertical',lineHeight:1.35}} value={v} onChange={e=>setF(r._key,k,e.target.value)}/>;
@@ -5391,10 +5391,10 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
     else if(type==='num')el=<input style={inp} type="number" step="0.01" value={v} onChange={e=>setF(r._key,k,e.target.value)} data-testid={'pf-'+k}/>;
     else if(type==='date')el=<input style={inp} type="date" value={v} onChange={e=>setF(r._key,k,e.target.value)}/>;
     else el=<input style={inp} value={v} onChange={e=>setF(r._key,k,e.target.value)} data-testid={'pf-'+k}/>;
-    return <div key={k} style={{gridColumn:(startNew?'1 / ':'')+'span '+(span||3),minWidth:0}}><label style={C.lbl}>{label}</label>{el}</div>;
+    return <div key={k} style={bare?{minWidth:0}:{gridColumn:(startNew?'1 / ':'')+'span '+(span||3),minWidth:0}}><label style={C.lbl}>{label}</label>{el}</div>;
   };
-  const rateField=r=><div key="rate" style={{gridColumn:'span 3',minWidth:0}}><label style={C.lbl}>Fracht i waluta</label><div style={{display:'flex',gap:6}}>
-    <input style={{...inp,flex:1,minWidth:0}} type="number" step="0.01" value={r.rate==null?'':r.rate} onChange={e=>setF(r._key,'rate',e.target.value)} data-testid="pf-rate"/>
+  const rateField=r=><div key="rate" style={{gridColumn:'1 / span 12',minWidth:0}}><label style={C.lbl}>Fracht i waluta</label><div style={{display:'flex',gap:6,alignItems:'center'}}>
+    <input style={{...inp,width:'11ch',minWidth:110,flex:'0 0 auto',boxSizing:'content-box'}} type="number" step="0.01" value={r.rate==null?'':r.rate} onChange={e=>setF(r._key,'rate',e.target.value)} data-testid="pf-rate"/>
     <select data-testid="pf-currency" style={{...inp,width:76,flex:'0 0 76px',paddingLeft:10,paddingRight:4}} value={r.currency||'EUR'} onChange={e=>setF(r._key,'currency',e.target.value)}><option>EUR</option><option>PLN</option><option>USD</option></select>
   </div></div>;
   return(<div>
@@ -5417,9 +5417,11 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
       </div>
       <div style={{fontSize:11,fontWeight:600,color:'#888',textTransform:'uppercase',letterSpacing:'.05em',marginBottom:6}}>Odczytane z PDF — sprawdź</div>
       <div onKeyDown={gridNav()} style={{display:'grid',gridTemplateColumns:'repeat(12,minmax(0,1fr))',gap:10}}>
-        {field(r,PDF_AUTO[0],2)}{field(r,PDF_AUTO[1],3)}{field(r,PDF_AUTO[2],2)}{field(r,PDF_AUTO[3],2)}{field(r,PDF_AUTO[6],3)}
-        {field(r,PDF_AUTO[7],3)}{rateField(r)}
-        {field(r,PDF_AUTO[4],4,true)}{field(r,PDF_AUTO[5],4)}{field(r,PDF_AUTO[10],4)}
+        {field(r,PDF_AUTO[0],2)}{field(r,PDF_AUTO[1],4)}{field(r,PDF_AUTO[7],3)}{field(r,PDF_AUTO[6],3)}
+        {rateField(r)}
+        <div style={{gridColumn:'1 / span 4',display:'flex',flexDirection:'column',gap:8,minWidth:0}}>{field(r,PDF_AUTO[2],0,false,true)}{field(r,PDF_AUTO[4],0,false,true)}</div>
+        <div style={{gridColumn:'span 4',display:'flex',flexDirection:'column',gap:8,minWidth:0}}>{field(r,PDF_AUTO[3],0,false,true)}{field(r,PDF_AUTO[5],0,false,true)}</div>
+        <div style={{gridColumn:'span 4',display:'flex',flexDirection:'column',minWidth:0}}><label style={C.lbl}>Uwagi</label><textarea style={{...inp,flex:1,minHeight:132,resize:'vertical',lineHeight:1.35}} value={r.notes==null?'':r.notes} onChange={e=>setF(r._key,'notes',e.target.value)}/></div>
       </div>
       <div data-testid="pdf-manual" style={{marginTop:14,padding:'12px 14px',borderRadius:10,background:'rgba(24,95,165,0.10)',border:'2px solid #185FA5'}}>
         <div style={{fontSize:13,fontWeight:700,color:'#185FA5',marginBottom:2,display:'flex',alignItems:'center',gap:6}}><i className="ti ti-pencil"/> Uzupełnij ręcznie</div>
@@ -5429,10 +5431,10 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
             const sy=kind==='km'?'km':(OVP_SYM[r.currency||'EUR']||r.currency);
             return <div key={k} style={kind==='ovp'?{gridColumn:'span 2'}:undefined}>
               <div style={{marginBottom:4}}><label style={{fontSize:13,fontWeight:700,color:'var(--lbl-tx)'}}>{label} <span style={{fontWeight:500,color:'#888'}}>({sy})</span></label></div>
-              <div style={{display:'flex',alignItems:'stretch',gap:8}}>
+              <div style={{position:'relative'}}>
               <input data-testid={'pf-'+k} type="number" step={kind==='km'?'1':'0.01'} placeholder={kind==='km'?'0':'0.00'} value={r[k]==null?'':r[k]} onChange={e=>setF(r._key,k,e.target.value)}
-                style={{flex:1,minWidth:0,boxSizing:'border-box',fontSize:18,fontWeight:600,padding:'10px 12px',borderRadius:8,border:'2px solid #185FA5',background:'var(--inp)',color:'var(--inp-tx)',outline:'none'}}/>
-              {kind==='ovp'&&<OvpSign testid="pf-ovp-sign" neg={String(r[k]||'').trim().startsWith('-')} onChange={ng=>{const a=String(r[k]==null?'':r[k]).replace('-','');setF(r._key,k,ng?(a?'-'+a:'-'):a);}}/>}
+                style={{width:'100%',minWidth:0,boxSizing:'border-box',paddingRight:kind==='ovp'?190:12,fontSize:18,fontWeight:600,padding:'10px 12px',borderRadius:8,border:'2px solid #185FA5',background:'var(--inp)',color:'var(--inp-tx)',outline:'none'}}/>
+              {kind==='ovp'&&<div style={{position:'absolute',right:6,top:'50%',transform:'translateY(-50%)'}}><OvpSign testid="pf-ovp-sign" neg={String(r[k]||'').trim().startsWith('-')} onChange={ng=>{const a=String(r[k]==null?'':r[k]).replace('-','');setF(r._key,k,ng?(a?'-'+a:'-'):a);}}/></div>}
               </div>
             </div>;
           })}
@@ -14304,7 +14306,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r191</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r192</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
