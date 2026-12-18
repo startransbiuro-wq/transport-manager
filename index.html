@@ -11265,7 +11265,9 @@ const lpPackOnce=(space,list,opt)=>{
     const pts=[{x:0,y:0,z:0}];
     for(const p of placed){if(p.stackable)pts.push({x:p.x,y:p.y,z:p.z+p.h});pts.push({x:p.x+p.l,y:p.y,z:p.z});pts.push({x:p.x,y:p.y+p.w,z:p.z});if(p.z<E){pts.push({x:p.x+p.l,y:0,z:0});pts.push({x:0,y:p.y+p.w,z:0});}}
     let best=null,bs=Infinity;
-    for(const pt of pts)for(const [l,w] of ors){
+    const cand=[];
+    for(const pt of pts)for(const [l,w] of ors){cand.push([pt,l,w]);if(pt.z<E){cand.push([{x:Math.max(0,L-l),y:pt.y,z:0},l,w]);cand.push([{x:pt.x,y:Math.max(0,W-w),z:0},l,w]);cand.push([{x:Math.max(0,L-l),y:Math.max(0,W-w),z:0},l,w]);}}
+    for(const [pt,l,w] of cand){
       if(pt.x+l>L+E||pt.y+w>W+E||pt.z+it.h>H+E)continue;
       const box={x:pt.x,y:pt.y,z:pt.z,l,w,h:it.h};
       let bad=false;for(const q of placed){if(ov(box,q)){bad=true;break;}}
@@ -13995,7 +13997,7 @@ function App(){
       <div style={{padding:'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)'}}>
         <div style={{display:'flex',alignItems:'center',gap:8}}>
           <div style={{width:32,height:32,background:'#F5B800',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#101922',fontSize:17}}/></div>
-          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r166</div></div>
+          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r167</div></div>
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
