@@ -5309,14 +5309,14 @@ const gridNav=onEnd=>e=>{
   else if(dir>0&&onEnd)onEnd();
 };
 // przełącznik: powiększ / pomniejsz nadpłatę (suwak z dwiema pozycjami)
-const OvpSign=({neg,onChange,testid})=><div data-testid={testid} role="group" style={{display:'inline-flex',position:'relative',borderRadius:999,border:'1.5px solid rgba(128,150,180,.6)',overflow:'hidden',userSelect:'none'}}>
+const OvpSign=({neg,onChange,testid,compact})=><div data-testid={testid} role="group" style={{display:'inline-flex',position:'relative',borderRadius:999,border:'1.5px solid rgba(128,150,180,.6)',overflow:'hidden',userSelect:'none'}}>
   <div style={{position:'absolute',top:0,bottom:0,width:'50%',left:neg?'50%':0,background:neg?'#C0392B':'#1F9D6B',transition:'left .18s, background .18s',borderRadius:999}}/>
-  {[[false,'Powiększ','ti-plus'],[true,'Pomniejsz','ti-minus']].map(([v,l,ic])=><button key={l} type="button" tabIndex={-1} onMouseDown={e=>e.preventDefault()} data-testid={testid+(v?'-neg':'-pos')} onClick={()=>onChange(v)} style={{position:'relative',zIndex:1,flex:1,border:'none',background:'transparent',cursor:'pointer',padding:'6px 12px',fontSize:12,fontWeight:600,whiteSpace:'nowrap',color:neg===v?'#fff':'inherit'}}><i className={'ti '+ic}/> {l}</button>)}
+  {[[false,'Powiększ','ti-plus'],[true,'Pomniejsz','ti-minus']].map(([v,l,ic])=><button key={l} type="button" tabIndex={-1} onMouseDown={e=>e.preventDefault()} data-testid={testid+(v?'-neg':'-pos')} onClick={()=>onChange(v)} style={{position:'relative',zIndex:1,flex:1,border:'none',background:'transparent',cursor:'pointer',padding:compact?'3px 8px':'6px 12px',fontSize:compact?11:12,fontWeight:600,whiteSpace:'nowrap',color:neg===v?'#fff':'inherit'}}><i className={'ti '+ic}/> {l}</button>)}
 </div>;
 const PDF_MANUAL=[
   ['kilometers','Przebieg','km'],['rate_hotel','Hotel','cur'],['rate_highway','Autostrady','cur'],['rate_parking','Parking','cur'],['overpay','Nadpłata','ovp'],
 ];
-const OrderPdfPanel=({db,drop})=>{
+const OrderPdfPanel=({db,drop,onSaved})=>{
   const [orders,setOrders]=db.orders;const [ovp,setOvp]=db.overpayments;
   const [contractors]=db.contractors;const [vehicles]=db.vehicles;const [drivers]=db.drivers;const [trips]=db.trips;
   const [rows,setRows]=useState([]);const [busy,setBusy]=useState('');const [info,setInfo]=useState(null);
@@ -5401,11 +5401,13 @@ const OrderPdfPanel=({db,drop})=>{
         <div onKeyDown={gridNav()} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:12}}>
           {PDF_MANUAL.map(([k,label,kind])=>{
             const sy=kind==='km'?'km':(OVP_SYM[r.currency||'EUR']||r.currency);
-            return <div key={k}>
-              <label style={{fontSize:13,fontWeight:700,color:'var(--lbl-tx)',display:'block',marginBottom:4}}>{label} <span style={{fontWeight:500,color:'#888'}}>({sy})</span></label>
-              {kind==='ovp'&&<div style={{marginBottom:6}}><OvpSign testid="pf-ovp-sign" neg={String(r[k]||'').trim().startsWith('-')} onChange={ng=>{const a=String(r[k]==null?'':r[k]).replace('-','');setF(r._key,k,ng?(a?'-'+a:'-'):a);}}/></div>}
+            return <div key={k} style={kind==='ovp'?{gridColumn:'span 2'}:undefined}>
+              <div style={{marginBottom:4}}><label style={{fontSize:13,fontWeight:700,color:'var(--lbl-tx)'}}>{label} <span style={{fontWeight:500,color:'#888'}}>({sy})</span></label></div>
+              <div style={{display:'flex',alignItems:'stretch',gap:8}}>
               <input data-testid={'pf-'+k} type="number" step={kind==='km'?'1':'0.01'} placeholder={kind==='km'?'0':'0.00'} value={r[k]==null?'':r[k]} onChange={e=>setF(r._key,k,e.target.value)}
-                style={{width:'100%',boxSizing:'border-box',fontSize:18,fontWeight:600,padding:'10px 12px',borderRadius:8,border:'2px solid #185FA5',background:'var(--inp)',color:'var(--inp-tx)',outline:'none'}}/>
+                style={{flex:1,minWidth:0,boxSizing:'border-box',fontSize:18,fontWeight:600,padding:'10px 12px',borderRadius:8,border:'2px solid #185FA5',background:'var(--inp)',color:'var(--inp-tx)',outline:'none'}}/>
+              {kind==='ovp'&&<OvpSign testid="pf-ovp-sign" neg={String(r[k]||'').trim().startsWith('-')} onChange={ng=>{const a=String(r[k]==null?'':r[k]).replace('-','');setF(r._key,k,ng?(a?'-'+a:'-'):a);}}/>}
+              </div>
             </div>;
           })}
         </div>
@@ -5417,7 +5419,7 @@ const OrderPdfPanel=({db,drop})=>{
     </div>}
   </div>);
 };
-const OverpayPanel=({db})=>{
+const OverpayPanel=({db,readOnly})=>{
   const [ovp,setOvp]=db.overpayments;const [contractors]=db.contractors;
   const list=Array.isArray(ovp)?ovp:[];
   const [form,setForm]=useState({date:today(),client_name:'',amount:'',currency:'EUR',note:''});const [open,setOpen]=useState(false);const [neg,setNeg]=useState(false);
@@ -5436,10 +5438,10 @@ const OverpayPanel=({db})=>{
       {Object.keys(byCur).length===0&&<div style={{...C.card,padding:'14px 18px',color:'#888',fontSize:12}}>Brak wpisów. Stan nadpłat: 0.</div>}
       {Object.entries(byCur).map(([c,n])=><div key={c} style={{...C.card,padding:'12px 20px',minWidth:180}}><div style={{fontSize:11,color:'#888'}}>Stan nadpłat ({c})</div><div style={{fontSize:24,fontWeight:600,color:col(n)}} data-testid={'ovp-total-'+c}>{n.toFixed(2)} {OVP_SYM[c]||c}</div></div>)}
     </div>
-    <div style={{display:'flex',justifyContent:'flex-end',marginBottom:12}}>
+    {!readOnly&&<div style={{display:'flex',justifyContent:'flex-end',marginBottom:12}}>
       <button type="button" data-testid="ovp-open" style={open?C.btn:C.btnP} onClick={()=>setOpen(v=>!v)}><i className={'ti '+(open?'ti-x':'ti-plus')}/> {open?'Zamknij':'Dodaj nadpłatę'}</button>
-    </div>
-    {open&&<div style={{...C.card,marginBottom:12,padding:'12px 14px'}}>
+    </div>}
+    {open&&!readOnly&&<div style={{...C.card,marginBottom:12,padding:'12px 14px'}}>
       <div onKeyDown={gridNav(()=>add(neg?-1:1))} style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'flex-end'}}>
         <div><label style={C.lbl}>Data</label><input style={C.inp} type="date" value={form.date} onChange={e=>setForm(f=>({...f,date:e.target.value}))}/></div>
         <div><label style={C.lbl}>Kwota</label><div style={{display:'flex',gap:8,alignItems:'center'}}><input data-testid="ovp-amount" autoFocus style={{...C.inp,width:110}} type="number" step="0.01" value={form.amount} onChange={e=>setForm(f=>({...f,amount:e.target.value}))}/><OvpSign testid="ovp-sign" neg={neg} onChange={setNeg}/></div></div>
@@ -5461,7 +5463,7 @@ const OverpayPanel=({db})=>{
         {sorted.map(e=>{const a=ovpNum(e.amount);return<tr key={e.id} data-testid="ovp-row">
           <td style={{...C.td,whiteSpace:'nowrap'}}>{e.date||'–'}</td><td style={C.td}>{e.client_name||'–'}</td><td style={{...C.td,fontFamily:'monospace',fontSize:11}}>{e.order_number||'(ręcznie)'}</td>
           <td style={{...C.td,fontWeight:600,color:col(a),whiteSpace:'nowrap'}}>{ovpFmt(a)} {OVP_SYM[e.currency||'EUR']||e.currency}</td><td style={C.td}>{e.note||''}</td>
-          <td style={{...C.td,textAlign:'right'}}><button style={{...C.btn,color:'#A32D2D'}} onClick={()=>del(e)} title="Usuń wpis"><i className="ti ti-trash"/></button></td></tr>;})}
+          <td style={{...C.td,textAlign:'right'}}>{!readOnly&&<button style={{...C.btn,color:'#A32D2D'}} onClick={()=>del(e)} title="Usuń wpis"><i className="ti ti-trash"/></button>}</td></tr>;})}
       </tbody></table>}
     </div>
   </div>);
@@ -5475,7 +5477,7 @@ const Orders=props=>{
     </div>
     {tab==='list'&&(props.limited?<OrdersListLimited db={props.db}/>:<OrdersList {...props}/>)}
     {tab==='pdf'&&!props.limited&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Dodaj zlecenia z PDF</h1><OrderPdfPanel db={props.db}/></div>}
-    {tab==='ovp'&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Nadpłaty — stan i historia</h1><OverpayPanel db={props.db}/></div>}
+    {tab==='ovp'&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Nadpłaty — stan i historia</h1><OverpayPanel db={props.db} readOnly={!!props.limited}/></div>}
   </div>);
 };
 // ╔════════════════════════════════════════════════════════════════════════════╗
@@ -5504,9 +5506,9 @@ const OrdersListLimited=({db})=>{
   return<div data-testid="ord-limited">
     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,margin:'0 0 10px'}}>
       <h1 style={{fontSize:18,fontWeight:500,margin:0}}>Lista zleceń</h1>
-      <button type="button" data-testid="ol-add" style={adding?C.btn:C.btnP} onClick={()=>setAdding(v=>!v)}><i className={'ti '+(adding?'ti-x':'ti-plus')}/> {adding?'Zamknij':'Dodaj zlecenie'}</button>
+      <button type="button" data-testid="ol-add" style={C.btnP} onClick={()=>setAdding(true)}><i className="ti ti-plus"/> Dodaj zlecenie</button>
     </div>
-    {adding&&<div data-testid="ol-add-panel" style={{marginBottom:14}}><OrderPdfPanel db={db} drop/></div>}
+    {adding&&<Modal title="Dodaj zlecenie" onClose={()=>setAdding(false)} wide><div data-testid="ol-add-panel"><OrderPdfPanel db={db} drop onSaved={()=>setAdding(false)}/></div></Modal>}
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
       <input type="month" data-testid="ol-month" style={{...C.inp,width:'auto'}} value={month} disabled={all} onChange={e=>setMonth(e.target.value)}/>
       <label style={{display:'flex',gap:5,alignItems:'center',fontSize:12}}><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> wszystkie miesiące</label>
@@ -14277,7 +14279,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r186</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r187</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
