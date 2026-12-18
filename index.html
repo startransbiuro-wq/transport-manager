@@ -11254,14 +11254,16 @@ const LP_STOP_COL=['#3B8EDD','#E0932F','#3FB27F','#C75B9B','#8A6FDE','#D9534F','
 const LP_SPACES=[['Naczepa 13,6 m',1360,245,270],['Naczepa mega 13,6 m',1360,245,300],['Solo 7,2 m',720,245,250],['Bus duży 4,2 m',420,215,220],['Bus 3,3 m',330,170,170]];
 const LP_PALLETS=[['EUR 120×80',120,80,150],['Przemysłowa 120×120',120,120,150],['Pół palety 80×60',80,60,120],['Paleta 100×120',120,100,150]];
 // Pakowanie 3D metodą punktów ekstremalnych; wiele prób kolejności, wybór najlepszej
-const lpPackOnce=(space,list)=>{
+const lpPackOnce=(space,list,opt)=>{
+  opt=opt||{};
   const L=+space.l,W=+space.w,H=+space.h,E=0.01;
   const placed=[],unplaced=[];
   const ov=(a,b)=>a.x<b.x+b.l-E&&b.x<a.x+a.l-E&&a.y<b.y+b.w-E&&b.y<a.y+a.w-E&&a.z<b.z+b.h-E&&b.z<a.z+a.h-E;
   for(const it of list){
     const ors=[[it.l,it.w]];if(it.rot&&Math.abs(it.l-it.w)>0.5)ors.push([it.w,it.l]);
+    if(ors.length>1){const f=opt.o==='long'?(ors[0][0]<ors[1][0]):opt.o==='short'?(ors[0][0]>ors[1][0]):opt.o==='rand'?((it.n*2654435761+(opt.s||0)*40503)%97<48):false;if(f)ors.reverse();}
     const pts=[{x:0,y:0,z:0}];
-    for(const p of placed){if(p.stackable)pts.push({x:p.x,y:p.y,z:p.z+p.h});pts.push({x:p.x+p.l,y:p.y,z:p.z});pts.push({x:p.x,y:p.y+p.w,z:p.z});}
+    for(const p of placed){if(p.stackable)pts.push({x:p.x,y:p.y,z:p.z+p.h});pts.push({x:p.x+p.l,y:p.y,z:p.z});pts.push({x:p.x,y:p.y+p.w,z:p.z});if(p.z<E){pts.push({x:p.x+p.l,y:0,z:0});pts.push({x:0,y:p.y+p.w,z:0});}}
     let best=null,bs=Infinity;
     for(const pt of pts)for(const [l,w] of ors){
       if(pt.x+l>L+E||pt.y+w>W+E||pt.z+it.h>H+E)continue;
@@ -11273,7 +11275,7 @@ const lpPackOnce=(space,list)=>{
           const ox=Math.min(box.x+l,q.x+q.l)-Math.max(box.x,q.x),oy=Math.min(box.y+w,q.y+q.w)-Math.max(box.y,q.y);
           if(ox>0&&oy>0){if(!q.stackable||q.stop<it.stop){sup=-1e9;break;}sup+=ox*oy;}}}
         if(sup<0.95*l*w)continue;}
-      const sc=pt.x*1e6+pt.z*1e3+pt.y;
+      const sc=opt.y?(pt.z*1e9+pt.y*1e5+pt.x*(1+((it.n*7+pt.y)%3)*0)):(pt.x*1e6+pt.z*1e3+pt.y);
       if(sc<bs){bs=sc;best={...box,it};}
     }
     if(best)placed.push({x:best.x,y:best.y,z:best.z,l:best.l,w:best.w,h:best.h,id:it.id,label:it.label,stop:it.stop,stackable:it.stackable,rot:it.rot,n:it.n});
@@ -11296,14 +11298,18 @@ const lpPack=(space,items)=>{
   if(!list.length||!(space.l>0&&space.w>0&&space.h>0))return null;
   let seed=12345;const rnd=()=>{seed=(seed*1664525+1013904223)%4294967296;return seed/4294967296;};
   const keys=[a=>-a.l*a.w,a=>-Math.max(a.l,a.w),a=>-a.h,a=>-a.l*a.w*a.h,a=>-(a.stackable?1:0)*1e6-a.l*a.w];
-  const trials=list.length>90?30:list.length>50?80:160;
-  let best=null,bsc=Infinity;
+  const trials=list.length>90?40:list.length>50?160:600;
+  const t0=Date.now();
+  let best=null,bsc=Infinity,fitAt=-1;
+  const OS=['none','long','short','rand','rand'];
   for(let t=0;t<trials;t++){
+    if(t>10&&Date.now()-t0>900)break;
+    if(best&&!best.unplaced.length&&!best.vio){if(fitAt<0)fitAt=t;if(t-fitAt>=40)break;}
     const k=keys[t%keys.length];
     const arr=list.slice().map(x=>({x,r:t<keys.length?0:rnd()*0.35}));
     const kv=arr.map(o=>k(o.x));const mx=Math.max(...kv.map(Math.abs))||1;
     arr.sort((a,b)=>(b.x.stop-a.x.stop)||((k(a.x)/mx+a.r)-(k(b.x)/mx+b.r)));
-    const res=lpPackOnce(space,arr.map(o=>o.x));
+    const res=lpPackOnce(space,arr.map(o=>o.x),{o:OS[t%OS.length],s:t,y:(t%7)===3});
     const vio=lpViolations(res.placed).length;
     const used=res.placed.reduce((m,p)=>Math.max(m,p.x+p.l),0);
     const sc=res.unplaced.length*1e9+vio*1e5+used;
@@ -13989,7 +13995,7 @@ function App(){
       <div style={{padding:'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)'}}>
         <div style={{display:'flex',alignItems:'center',gap:8}}>
           <div style={{width:32,height:32,background:'#F5B800',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#101922',fontSize:17}}/></div>
-          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r165</div></div>
+          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r166</div></div>
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
