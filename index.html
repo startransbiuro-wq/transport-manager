@@ -5407,7 +5407,15 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
     setRows(p=>[...p,...toImport.map(it=>({...it,_key:gid()}))]);
     setInfo({bad,duplicates,added:toImport.length});
   };
-  const setF=(key,k,v)=>setRows(p=>p.map(r=>r._key===key?{...r,[k]:v}:r));
+  const setF=(key,k,v)=>setRows(p=>p.map(r=>{
+    if(r._key!==key)return r;
+    const n={...r,[k]:v};
+    if(k==='rate_other'){ // wpisanie kwoty w „Inne” od razu dopisuje do linijki uwag „opis inne: ”
+      const has=String(v==null?'':v).trim()!==''&&parseFloat(v)!==0;const t=String(n.manual_notes||'');
+      if(has&&!/opis inne:/i.test(t))n.manual_notes=(t.trim()?t.replace(/\s+$/,'')+' ; ':'')+'opis inne: ';
+      else if(!has)n.manual_notes=t.replace(/(^|\s;\s)?opis inne:\s*$/i,'');
+    }
+    return n;}));
   const saveAll=async()=>{
     if(!rows.length||busy)return;
     const miss=rows.filter(r=>!r.order_number||!r.order_number.trim());
@@ -5475,10 +5483,10 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
         {field(r,PDF_AUTO[4],4,true)}{field(r,PDF_AUTO[5],4)}
         <div style={{gridColumn:'span 4',minWidth:0}}><label style={C.lbl}>Uwagi</label><textarea style={{...inp,height:78,resize:'vertical',lineHeight:1.35}} value={r.notes==null?'':r.notes} onChange={e=>setF(r._key,'notes',e.target.value)}/></div>
       </div>
-      <div data-testid="pdf-manual" style={{marginTop:14,padding:'12px 14px',borderRadius:10,background:'rgba(24,95,165,0.10)',border:'2px solid #185FA5'}}>
+      <div data-testid="pdf-manual" style={{marginTop:14,padding:'12px 14px',borderRadius:10,background:'rgba(24,95,165,0.10)',border:'2px solid #185FA5'}} onKeyDown={gridNav()}>
         <div style={{fontSize:13,fontWeight:700,color:'#185FA5',marginBottom:2,display:'flex',alignItems:'center',gap:6}}><i className="ti ti-pencil"/> Uzupełnij ręcznie</div>
         <div style={{fontSize:11,color:'#666',marginBottom:10}}>Tych danych nie ma w PDF. Puste pola zostaną zapisane jako brak. Nadpłata: przełącznik Powiększ/Pomniejsz (nie wlicza się do średniej za km). Enter i strzałki przechodzą między polami.</div>
-        <div onKeyDown={gridNav()} style={{display:'grid',gridTemplateColumns:'repeat(7,minmax(0,1fr))',gap:10}}>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(7,minmax(0,1fr))',gap:10}}>
           {PDF_MANUAL.map(([k,label,kind])=>{
             const sy=kind==='km'?'km':(OVP_SYM[r.currency||'EUR']||r.currency);
             return <div key={k} style={kind==='ovp'?{gridColumn:'span 2'}:{minWidth:0}}>
@@ -5491,6 +5499,8 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
             </div>;
           })}
         </div>
+        <div style={{marginTop:10}}><label style={{fontSize:12,fontWeight:700,color:'var(--lbl-tx)',display:'block',marginBottom:4}}>Uwagi</label>
+          <input data-testid="pf-manual-notes" style={{width:'100%',boxSizing:'border-box',fontSize:14,padding:'7px 10px',borderRadius:8,border:'2px solid #185FA5',background:'var(--inp)',color:'var(--inp-tx)',outline:'none'}} placeholder="Dowolny opis (np. czego dotyczy kwota w polu Inne)…" value={r.manual_notes||''} onChange={e=>setF(r._key,'manual_notes',e.target.value)}/></div>
       </div>
     </div>)}
     {rows.length>0&&<div style={{display:'flex',gap:8,alignItems:'center'}}>
@@ -6160,6 +6170,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         {(form.cmr_docs||[]).length===0&&<div style={{fontSize:11,color:'#aaa'}}>Brak wgranych dokumentów CMR.</div>}
       </div>
       {F('notes','Uwagi','textarea',true)}
+      {F('manual_notes','Uwagi własne (opis „Inne” itp.)','text',true)}
       <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:12,position:'sticky',bottom:0,background:'#fff',paddingTop:10,paddingBottom:6,borderTop:'0.5px solid rgba(0,0,0,0.08)'}}><button style={C.btn} onClick={()=>setModal(false)}>Anuluj</button><button style={C.btnP} onClick={save}>Zapisz</button></div>
     </Modal>}
     {cmrPreview&&<div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.6)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:10001}} onClick={()=>setCmrPreview(null)}>
@@ -14359,7 +14370,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r198</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r199</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
