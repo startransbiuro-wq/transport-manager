@@ -5367,10 +5367,13 @@ const gridNav=onEnd=>e=>{
   if(tag==='INPUT'&&(ty==='file'||ty==='checkbox'||ty==='radio'))return;
   const k=e.key;let dir=0;
   if(k==='Enter')dir=e.shiftKey?-1:1;
-  else if(tag==='INPUT'&&(k==='ArrowDown'||k==='ArrowUp'))dir=k==='ArrowDown'?1:-1;
-  else if(tag==='INPUT'&&(ty==='text'||ty==='search'||ty==='')&&(k==='ArrowRight'||k==='ArrowLeft')){
-    const L=t.value.length;if(t.selectionStart!==t.selectionEnd)return;
-    if(k==='ArrowRight'&&t.selectionStart===L)dir=1;else if(k==='ArrowLeft'&&t.selectionStart===0)dir=-1;
+  else if(k==='ArrowRight'||k==='ArrowLeft'){
+    const d=k==='ArrowRight'?1:-1;
+    if(tag==='SELECT'||ty==='number')dir=d;                       // liczby i listy: strzałka w bok zawsze przechodzi do sąsiedniego pola
+    else if(tag==='INPUT'&&(ty==='text'||ty==='search'||ty==='')){ // tekst: dopiero na brzegu tekstu
+      if(t.selectionStart!==t.selectionEnd)return;
+      if(d===1&&t.selectionStart===t.value.length)dir=1;else if(d===-1&&t.selectionStart===0)dir=-1;
+    }
   }
   if(!dir)return;
   const all=Array.from(e.currentTarget.querySelectorAll('input,select')).filter(x=>!x.disabled&&x.type!=='file'&&x.type!=='checkbox'&&x.type!=='hidden'&&x.offsetParent!==null);
@@ -5486,7 +5489,7 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
       </div>
       <div data-testid="pdf-manual" style={{marginTop:14,padding:'12px 14px',borderRadius:10,background:'rgba(24,95,165,0.10)',border:'2px solid #185FA5'}} onKeyDown={gridNav()}>
         <div style={{fontSize:13,fontWeight:700,color:'#185FA5',marginBottom:2,display:'flex',alignItems:'center',gap:6}}><i className="ti ti-pencil"/> Uzupełnij ręcznie</div>
-        <div style={{fontSize:11,color:'#666',marginBottom:10}}>Tych danych nie ma w PDF. Puste pola zostaną zapisane jako brak. Nadpłata: przełącznik Powiększ/Pomniejsz (nie wlicza się do średniej za km). Enter i strzałki przechodzą między polami.</div>
+        <div style={{fontSize:11,color:'#666',marginBottom:10}}>Tych danych nie ma w PDF. Puste pola zostaną zapisane jako brak. Nadpłata: przełącznik Powiększ/Pomniejsz (nie wlicza się do średniej za km). Enter i strzałki lewo/prawo przechodzą między polami.</div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(8,minmax(0,1fr))',gap:10}}>
           {PDF_MANUAL.map(([k,label,kind])=>{
             const sy=kind==='km'?'km':(OVP_SYM[r.currency||'EUR']||r.currency);
@@ -14372,7 +14375,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r200</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r201</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
