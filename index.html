@@ -5647,7 +5647,7 @@ const OrdersListLimited=({db})=>{
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top'}}>{li?<span style={{display:'inline-flex',alignItems:'center',gap:5,whiteSpace:'nowrap'}}><span style={{fontFamily:'monospace',fontSize:11,color:'#3B6D11'}}>{li.number}</span><button type="button" data-testid="ol-inv" title="Podgląd faktury" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} onClick={()=>openPrev(li.id)}><i className="ti ti-eye"/></button></span>:<span style={{opacity:.5,fontSize:11}}>brak faktury</span>}</td>
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top'}} data-testid="ol-docs">{li&&li.delivery_date?<span style={{display:'inline-flex',alignItems:'center',gap:6}}><span style={{display:'inline-block',width:8,height:8,borderRadius:'50%',background:'#EF9F27'}}/>{li.delivery_date}</span>:<span style={{opacity:.5}}>–</span>}</td>
           <td data-testid="ol-ovp" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'nowrap'}}>{(()=>{const a=ovpNum(o.overpay);return a?<span style={{fontWeight:600,color:a>0?'#4C9AFF':'#E24B4A'}}>{ovpFmt(a)} {OVP_SYM[o.currency||'EUR']||o.currency||'€'}</span>:<span style={{opacity:.5}}>–</span>;})()}</td>
-          <td data-testid="ol-notes" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:170,maxWidth:260,fontSize:11,lineHeight:1.4}}>{o.manual_notes?<div style={{fontWeight:500}}>{o.manual_notes}</div>:null}{o.notes?<div style={{opacity:.75,marginTop:o.manual_notes?3:0}}>{o.notes}</div>:null}{!o.manual_notes&&!o.notes&&<span style={{opacity:.5}}>–</span>}</td>
+          <td data-testid="ol-notes" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:170,maxWidth:260,fontSize:11,lineHeight:1.4}}>{o.manual_notes?<div style={{fontWeight:500}}>{o.manual_notes}</div>:<span style={{opacity:.5}}>–</span>}</td>
           
         </tr>;})}</tbody>
       </table>
@@ -14403,7 +14403,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r205</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r206</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
