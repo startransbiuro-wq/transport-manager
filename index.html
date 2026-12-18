@@ -5640,7 +5640,7 @@ const OrdersListLimited=({db})=>{
       <table style={{width:'100%',borderCollapse:'collapse'}}>
         <thead><tr>{['Nr zlecenia','Fracht','Załadunek','Rozładunek','Pojazd / kierowca','Zlecenie PDF','Faktura','Nadpłata','Uwagi'].map(h=>{
           return<th key={h} style={{...C.th,padding:'9px 11px',whiteSpace:'nowrap',textAlign:'left'}}>{h}{h==='Rozładunek'&&<button type="button" data-testid="ol-addr-all" onClick={()=>{setShowAll(v=>!v);setOpenRows({});}} title={(showAll?'Ukryj adresy':'Pokaż adresy załadunku i rozładunku')+' we wszystkich zleceniach'} style={{...C.btn,marginLeft:6,padding:'1px 5px',fontSize:13,verticalAlign:'middle',color:showAll?'#4C9AFF':'inherit',background:showAll?'rgba(76,154,255,.18)':undefined}}><i className={'ti '+(showAll?'ti-home-up':'ti-home-down')}/></button>}</th>;})}</tr></thead>
-        <tbody>{rows.map(o=>{const li=invForOrder(o,invoices||[]);return<tr key={o.id} data-testid="ol-row">
+        <tbody>{rows.map(o=>{const li=invForOrder(o,invoices||[]);return<React.Fragment key={o.id}><tr data-testid="ol-row">
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',fontFamily:'monospace',fontSize:11,whiteSpace:'nowrap'}}>{o.order_number||o.number||'–'}{(()=>{const li=invForOrder(o,invoices||[]);return li&&li.delivery_date?<span data-testid="ol-docs" title={'Dokumenty doręczono: '+li.delivery_date} style={{display:'inline-block',width:9,height:9,borderRadius:'50%',background:'#EF9F27',marginLeft:7,verticalAlign:'middle',cursor:'help',boxShadow:'0 0 0 2px rgba(239,159,39,.25)'}}/>:null;})()}</td>
           <td data-testid="ol-freight" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'nowrap',fontWeight:500}}>{ovpNum(o.rate)?`${ovpNum(o.rate).toFixed(2)} ${OVP_SYM[o.currency||'EUR']||o.currency||'€'}`:<span style={{opacity:.5}}>–</span>}</td>
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:150,maxWidth:210}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.load_date||'–'}</div>{(showAll||openRows[o.id])&&<AddrLinks compact text={o.load_address}/>}</td>
@@ -5652,7 +5652,12 @@ const OrdersListLimited=({db})=>{
           <td data-testid="ol-ovp" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'nowrap'}}>{(()=>{const a=ovpNum(o.overpay);return a?<span style={{fontWeight:600,color:a>0?'#4C9AFF':'#E24B4A'}}>{ovpFmt(a)} {OVP_SYM[o.currency||'EUR']||o.currency||'€'}</span>:<span style={{opacity:.5}}>–</span>;})()}</td>
           <td data-testid="ol-notes" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:170,maxWidth:260,fontSize:11,lineHeight:1.4}}>{o.manual_notes?<div style={{fontWeight:500}}>{o.manual_notes}</div>:<span style={{opacity:.5}}>–</span>}</td>
           
-        </tr>;})}</tbody>
+        </tr>{(showAll||openRows[o.id])&&(()=>{
+          const sym=OVP_SYM[o.currency||'EUR']||o.currency||'€';
+          const items=[['Przebieg',o.kilometers,'km'],['Hotel',o.rate_hotel,sym],['Autostrady',o.rate_highway,sym],['Parking',o.rate_parking,sym],['Dodatek do paliwa',o.rate_fuel_add,sym],['Inne',o.rate_other,sym]];
+          return<tr data-testid="ol-row-extra"><td colSpan={4} style={{border:'none',padding:0}}/><td colSpan={5} style={{...C.td,padding:'4px 11px 12px',verticalAlign:'top'}}>
+            <div style={{display:'flex',flexWrap:'wrap',gap:6}}>{items.map(([l,v,u])=>{const n=parseFloat(v)||0;return<div key={l} data-testid={'ol-x-'+l} style={{flex:'1 1 0',minWidth:70,whiteSpace:'nowrap',padding:'5px 8px',borderRadius:8,background:'rgba(255,255,255,.06)',border:'1px solid rgba(255,255,255,.12)'}}><div style={{fontSize:10,opacity:.65}}>{l}</div><div style={{fontSize:13,fontWeight:600,opacity:n?1:.4}}>{n?(u==='km'?String(n):n.toFixed(2))+' '+u:'–'}</div></div>;})}</div>
+          </td></tr>;})()}</React.Fragment>;})}</tbody>
       </table>
       {rows.length===0&&<div style={{textAlign:'center',padding:20,opacity:.6,fontSize:12}}>Brak zleceń dla wybranych filtrów.</div>}
     </div>
@@ -14406,7 +14411,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r211</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r212</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
