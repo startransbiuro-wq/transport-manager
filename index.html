@@ -14162,7 +14162,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r180</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r181</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15003,15 +15003,22 @@ const __dispToken=new URLSearchParams(window.location.search).get('spedytor'); /
 // oraz ikona aplikacji. Bez tego iPhone/Android traktują skrót jak zwykłą zakładkę i nie pozwalają na powiadomienia push.
 (()=>{try{
   const cv=document.createElement('canvas');cv.width=cv.height=192;const x=cv.getContext('2d');
-  x.fillStyle='#101a17';x.fillRect(0,0,192,192);
-  x.fillStyle='#F5C518';x.beginPath();if(x.roundRect)x.roundRect(30,30,132,132,26);else x.rect(30,30,132,132);x.fill();
-  x.fillStyle='#101a17';x.font='700 56px Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('ST',96,100);
+  // logo jak w systemie: białe tło, czarna ciężarówka
+  x.fillStyle='#FEFEFE';x.fillRect(0,0,192,192);
+  x.fillStyle='#000';
+  const rr=(px,py,w,h,r)=>{x.beginPath();if(x.roundRect)x.roundRect(px,py,w,h,r);else x.rect(px,py,w,h);x.fill();};
+  rr(20,54,88,70,8);                                   // naczepa
+  x.beginPath();x.moveTo(114,72);x.lineTo(146,72);x.lineTo(172,100);x.lineTo(172,124);x.lineTo(114,124);x.closePath();x.fill(); // kabina
+  x.fillStyle='#FEFEFE';x.beginPath();x.moveTo(122,80);x.lineTo(143,80);x.lineTo(160,99);x.lineTo(122,99);x.closePath();x.fill();   // szyba
+  x.fillStyle='#000';x.beginPath();x.arc(54,132,15,0,7);x.fill();x.beginPath();x.arc(142,132,15,0,7);x.fill();
+  x.fillStyle='#FEFEFE';x.beginPath();x.arc(54,132,6,0,7);x.fill();x.beginPath();x.arc(142,132,6,0,7);x.fill();
   const icon=cv.toDataURL('image/png');
-  const name=__driverToken?'STAR-TRANS Kierowca':((__msgOnly||__dispToken)?'STAR-TRANS Czat':'STAR-TRANS');
+  const name=__driverToken?'STAR-TRANS Kierowca':'STAR-TRANS';
   const mf={name,short_name:name,start_url:location.href,scope:location.href.replace(/[?#].*$/,'').replace(/[^/]*$/,''),display:'standalone',orientation:'portrait',background_color:'#101a17',theme_color:'#101a17',icons:[{src:icon,sizes:'192x192',type:'image/png',purpose:'any'},{src:icon,sizes:'192x192',type:'image/png',purpose:'maskable'}]};
   const add=(rel,href,extra)=>{const l=document.createElement('link');l.rel=rel;l.href=href;if(extra)l.sizes=extra;document.head.appendChild(l);};
   add('manifest',URL.createObjectURL(new Blob([JSON.stringify(mf)],{type:'application/manifest+json'})));
   add('apple-touch-icon',icon,'192x192');
+  add('icon',icon,'192x192');
   const t=document.querySelector('meta[name="apple-mobile-web-app-title"]');if(t)t.content=name;
 }catch(e){}})();
 
