@@ -5337,6 +5337,19 @@ const parseAddrStops=text=>{
   else if(pendNotes.length&&last)last.notes.push(...pendNotes);
   return stops;
 };
+// adres „oczyszczony” pod wyszukiwarkę Map: bez oznaczeń hal/doków/budynków (np. „ZigZag – T 4”), gdy jest już ulica z numerem
+const ADDR_STREET=/(str(a(ß|ss)e)?\b|str\.|weg\b|allee\b|platz\b|gasse\b|\bring\b|damm\b|ufer\b|\brue\b|avenue|\bave\b|boulevard|\bbd\b|chauss|\bvia\b|\bul\.|ulica|\bal\.|aleja|\bplac\b|\bos\.|\broad\b|\brd\b|\bstreet\b|calle|carrer|strada|\bviale\b|\bzac\b|\bchemin\b|\bimpasse\b|\bparc\b)/i;
+const mapQ=addr=>{
+  const segs=String(addr||'').replace(/[–—]/g,'-').split(',').map(x=>x.trim()).filter(Boolean);
+  const hasStreet=segs.some(x=>/\d/.test(x)&&(ADDR_STREET.test(x)||/^\d+\s+\p{L}/u.test(x)));
+  const out=segs.filter(x=>{
+    if(!hasStreet)return true;
+    if(!/\d/.test(x))return true;
+    if(ADDR_POSTAL.test(x)||ADDR_POSTAL_END.test(x))return true;
+    return ADDR_STREET.test(x)||/^\d+\s+\p{L}/u.test(x)||/[\p{L}]\s+\d+[a-z]?(\/\d+)?$/u.test(x)&&ADDR_STREET.test(x);
+  });
+  return (out.length?out:segs).join(', ');
+};
 const AddrLinks=({text,compact,ellipsis})=>{
   const stops=useMemo(()=>parseAddrStops(text),[text]);
   if(!String(text||'').trim())return compact?null:null;
@@ -5360,7 +5373,7 @@ const AddrField=({value,onChange,style})=>{
   </div>;
 };
 // trasa całego zlecenia w Mapach Google: wszystkie załadunki po kolei, potem wszystkie rozładunki
-const orderRouteStops=(load,unload)=>[...parseAddrStops(load),...parseAddrStops(unload)].map(x=>x.addr);
+const orderRouteStops=(load,unload)=>[...parseAddrStops(load),...parseAddrStops(unload)].map(x=>mapQ(x.addr));
 const orderRouteUrl=(load,unload)=>{
   const st=orderRouteStops(load,unload);if(!st.length)return null;
   if(st.length===1)return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(st[0]);
@@ -14388,7 +14401,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r202</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r203</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
