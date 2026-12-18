@@ -5656,7 +5656,7 @@ const OrdersListLimited=({db})=>{
         </tr>{(showAll||openRows[o.id])&&(()=>{
           const sym=OVP_SYM[o.currency||'EUR']||o.currency||'€';
           const items=[['Przebieg',o.kilometers,'km'],['Hotel',o.rate_hotel,sym],['Autostrady',o.rate_highway,sym],['Parking',o.rate_parking,sym],['Dodatek do paliwa',o.rate_fuel_add,sym],['Inne',o.rate_other,sym]];
-          return<tr data-testid="ol-row-extra"><td colSpan={4} style={{border:'none',padding:0}}/><td colSpan={5} style={{...C.td,padding:'4px 11px 12px',verticalAlign:'top'}}>
+          return<tr data-testid="ol-row-extra"><td colSpan={4} style={{...C.td,padding:0}}/><td colSpan={5} style={{...C.td,padding:'4px 11px 12px',verticalAlign:'top'}}>
             <div style={{display:'flex',flexWrap:'wrap',gap:6}}>{items.map(([l,v,u])=>{const n=parseFloat(v)||0;return<div key={l} data-testid={'ol-x-'+l} style={{flex:'1 1 0',minWidth:70,whiteSpace:'nowrap',padding:'5px 8px',borderRadius:8,background:'rgba(255,255,255,.06)',border:'1px solid rgba(255,255,255,.12)'}}><div style={{fontSize:10,opacity:.65}}>{l}</div><div style={{fontSize:13,fontWeight:600,opacity:n?1:.4}}>{n?(u==='km'?String(n):n.toFixed(2))+' '+u:'–'}</div></div>;})}</div>
           </td></tr>;})()}</React.Fragment>;})}</tbody>
       </table>
@@ -14412,7 +14412,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r213</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r214</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
