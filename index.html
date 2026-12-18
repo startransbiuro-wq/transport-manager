@@ -5359,6 +5359,19 @@ const AddrField=({value,onChange,style})=>{
     <i className="ti ti-pencil" style={{position:'absolute',right:8,top:8,opacity:.5,fontSize:13,pointerEvents:'none'}}/>
   </div>;
 };
+// trasa całego zlecenia w Mapach Google: wszystkie załadunki po kolei, potem wszystkie rozładunki
+const orderRouteStops=(load,unload)=>[...parseAddrStops(load),...parseAddrStops(unload)].map(x=>x.addr);
+const orderRouteUrl=(load,unload)=>{
+  const st=orderRouteStops(load,unload);if(!st.length)return null;
+  if(st.length===1)return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(st[0]);
+  const wp=st.slice(1,-1).slice(0,9);
+  return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+encodeURIComponent(st[0])+'&destination='+encodeURIComponent(st[st.length-1])+(wp.length?'&waypoints='+wp.map(encodeURIComponent).join('%7C'):'');
+};
+const RouteBtn=({load,unload,compact})=>{
+  const url=orderRouteUrl(load,unload);const n=orderRouteStops(load,unload).length;
+  if(!url)return null;
+  return <a data-testid="route-btn" href={url} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()} title={n>1?'Cała trasa zlecenia ('+n+' punktów) w Mapach Google':'Adres w Mapach Google'} style={{...C.btn,textDecoration:'none',display:'inline-flex',alignItems:'center',gap:4,padding:compact?'1px 6px':'3px 10px',fontSize:compact?10:11,color:'#4C9AFF',whiteSpace:'nowrap'}}><i className="ti ti-route"/>{compact?'Trasa':'Zobacz całe zlecenie na mapie'}</a>;
+};
 // nawigacja po polach jak w Excelu: Enter / strzałki przechodzą między polami (onEnd — Enter w ostatnim polu)
 const gridNav=onEnd=>e=>{
   const t=e.target;const tag=t.tagName;
@@ -5480,7 +5493,7 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
         <div style={{fontWeight:600,fontSize:13}}><i className="ti ti-file-type-pdf" style={{color:'#A32D2D'}}/> {r.order_number} <span style={{fontWeight:400,fontSize:11,color:'#888'}}>· {r.__pdfName}</span></div>
         <button style={{...C.btn,color:'#A32D2D'}} onClick={()=>setRows(p=>p.filter(x=>x._key!==r._key))} title="Usuń z listy"><i className="ti ti-x"/></button>
       </div>
-      <div style={{fontSize:11,fontWeight:600,color:'#888',textTransform:'uppercase',letterSpacing:'.05em',marginBottom:6}}>Odczytane z PDF — sprawdź</div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}><div style={{fontSize:11,fontWeight:600,color:'#888',textTransform:'uppercase',letterSpacing:'.05em'}}>Odczytane z PDF — sprawdź</div><RouteBtn load={r.load_address} unload={r.unload_address}/></div>
       <div onKeyDown={gridNav()} style={{display:'grid',gridTemplateColumns:'repeat(12,minmax(0,1fr))',gap:10}}>
         {field(r,PDF_AUTO[0],2)}{field(r,PDF_AUTO[1],4)}{field(r,PDF_AUTO[7],3)}{field(r,PDF_AUTO[6],3)}
         {field(r,PDF_AUTO[2],4,true)}{field(r,PDF_AUTO[3],4)}{rateField(r)}
@@ -5613,7 +5626,7 @@ const OrdersListLimited=({db})=>{
       <table style={{width:'100%',borderCollapse:'collapse'}}>
         <thead><tr>{['Nr zlecenia','Załadunek','Rozładunek','Pojazd / kierowca','Zlecenie PDF','Faktura','Doręczenie dokumentów'].map(h=><th key={h} style={{...C.th,padding:'9px 16px',whiteSpace:'nowrap',textAlign:'left'}}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(o=>{const li=invForOrder(o,invoices||[]);return<tr key={o.id} data-testid="ol-row">
-          <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',fontFamily:'monospace',fontSize:11,whiteSpace:'nowrap'}}>{o.order_number||o.number||'–'}</td>
+          <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',fontFamily:'monospace',fontSize:11,whiteSpace:'nowrap'}}>{o.order_number||o.number||'–'}<div style={{marginTop:4}}><RouteBtn compact load={o.load_address} unload={o.unload_address}/></div></td>
           <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',whiteSpace:'normal',minWidth:200,maxWidth:270}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.load_date||'–'}</div><AddrLinks compact text={o.load_address}/></td>
           <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',whiteSpace:'normal',minWidth:200,maxWidth:270}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.unload_date||'–'}</div><AddrLinks compact text={o.unload_address}/></td>
           <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',whiteSpace:'nowrap'}}><div style={{fontWeight:500}}>{o.vehicle_reg||'–'}</div><div style={{fontSize:11,opacity:.75,marginTop:2}}>{o.driver_name||'–'}</div></td>
@@ -5855,7 +5868,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         return(<tr key={o.id} style={{borderBottom:'0.5px solid rgba(0,0,0,0.06)',background:selected.has(o.id)?'rgba(24,95,165,0.05)':''}}>
           <td style={tdS}><input type="checkbox" checked={selected.has(o.id)} onChange={()=>setSelected(p=>{const n=new Set(p);n.has(o.id)?n.delete(o.id):n.add(o.id);return n;})} style={{cursor:'pointer',width:13,height:13}}/></td>
           <td style={{...tdS,overflow:'visible',whiteSpace:'normal'}}>
-            <div style={{fontWeight:600,fontSize:12,whiteSpace:'nowrap'}}>{o.order_number||o.number}</div>
+            <div style={{fontWeight:600,fontSize:12,whiteSpace:'nowrap'}}>{o.order_number||o.number}</div><RouteBtn compact load={o.load_address} unload={o.unload_address}/>
             {linkedInv&&<button onClick={()=>onEditInvoice&&onEditInvoice(linkedInv.id)} style={{...bdg('green'),fontSize:9,marginTop:2,display:'inline-flex',alignItems:'center',gap:4,border:'none',cursor:'pointer',whiteSpace:'nowrap'}} title={linkedInv.delivery_date?`Doręczono: ${linkedInv.delivery_date}`:'Faktura jeszcze nie doręczona'}>
               ✓ Faktura {linkedInv.number}
               {linkedInv.delivery_date&&<span style={{display:'inline-block',width:7,height:7,minWidth:7,borderRadius:'50%',background:'#EF9F27',flexShrink:0}}/>}
@@ -14375,7 +14388,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r201</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r202</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
