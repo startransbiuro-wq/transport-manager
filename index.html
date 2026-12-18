@@ -5309,13 +5309,14 @@ const PDF_AUTO=[
 // parser adresów wielopunktowych: rozdziela adresy od tekstu pomocniczego (godziny, uwagi), zwraca przystanki
 const ADDR_COUNTRIES=/^(allemagne|germany|deutschland|niemcy|france|francja|belgique|belgium|belgia|belgien|nederland|netherlands|holandia|polska|poland|polen|pologne|espa[nñ]a|spain|hiszpania|italia|italy|w[łl]ochy|austria|[öo]sterreich|czechy|czech republic|[čc]esko|slovakia|s[łl]owacja|luxembourg|luksemburg|suisse|schweiz|szwajcaria|danemark|dania|denmark|svezia|szwecja|sweden|lithuania|litwa|latvia|[łl]otwa|estonia|hungary|w[ęe]gry|romania|rumunia|bulgaria|bu[łl]garia|portugal|portugalia|uk|united kingdom|england)$/i;
 const ADDR_NOTE=/(za[łl]adun|roz[łl]adun|zaladun|rozladun|\bfix\b|\bmax\b|\bmin\b|godz|jako (pierwsz|drug|trzec|czwart|ostatni)|\bpierwszy\b|\bdrugi\b|\btrzeci\b|\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?h\b|\brampa\b|\bokno\b|\bslot\b|awizac|\btel\b|kontakt|\buwaga\b|\brdv\b|livraison|\bchargement\b|d[ée]chargement|\bladen\b|\bentladen\b|\btermin\b|\bprzed godz|po godz|do godz|od godz)/i;
+const ADDR_POSTAL_END=/\p{L}\s+(?:[A-Z]{1,3}[-\s]?)?\d{5}$|\p{L}\s+\d{2}-\d{3}$/u;
 const ADDR_POSTAL=/(^|[\s,])((?:[A-Z]{1,3}[-\s]?)?\d{4,5}(?:[-\s]\d{3})?|\d{2}-\d{3})\s+\p{L}/u;
 const parseAddrStops=text=>{
   const segs=String(text||'').split(/[,\n]+/).map(x=>x.trim()).filter(Boolean);
   const stops=[];let parts=[];let pendNotes=[];let last=null;
   const close=()=>{if(!parts.length)return;last={addr:parts.join(', '),notes:pendNotes};stops.push(last);parts=[];pendNotes=[];};
   segs.forEach(sg=>{
-    const postal=ADDR_POSTAL.test(sg);
+    const postal=ADDR_POSTAL.test(sg)||ADDR_POSTAL_END.test(sg);
     if(postal){
       parts.push(sg.replace(/\s+/g,' '));
       // kod pocztowy + miasto zamyka przystanek (ewentualnie dopisze się kraj w następnym segmencie)
@@ -14345,7 +14346,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r195</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r196</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
