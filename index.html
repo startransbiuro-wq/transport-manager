@@ -5306,6 +5306,46 @@ const PDF_AUTO=[
   ['driver_name','Kierowca','driver'],['vehicle_reg','Pojazd','vehicle'],
   ['currency','Waluta','cur'],['rate','Fracht','num'],['notes','Uwagi','area'],
 ];
+// parser adresów wielopunktowych: rozdziela adresy od tekstu pomocniczego (godziny, uwagi), zwraca przystanki
+const ADDR_COUNTRIES=/^(allemagne|germany|deutschland|niemcy|france|francja|belgique|belgium|belgia|belgien|nederland|netherlands|holandia|polska|poland|polen|pologne|espa[nñ]a|spain|hiszpania|italia|italy|w[łl]ochy|austria|[öo]sterreich|czechy|czech republic|[čc]esko|slovakia|s[łl]owacja|luxembourg|luksemburg|suisse|schweiz|szwajcaria|danemark|dania|denmark|svezia|szwecja|sweden|lithuania|litwa|latvia|[łl]otwa|estonia|hungary|w[ęe]gry|romania|rumunia|bulgaria|bu[łl]garia|portugal|portugalia|uk|united kingdom|england)$/i;
+const ADDR_NOTE=/(za[łl]adun|roz[łl]adun|zaladun|rozladun|\bfix\b|\bmax\b|\bmin\b|godz|jako (pierwsz|drug|trzec|czwart|ostatni)|\bpierwszy\b|\bdrugi\b|\btrzeci\b|\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?h\b|\brampa\b|\bokno\b|\bslot\b|awizac|\btel\b|kontakt|\buwaga\b|\brdv\b|livraison|\bchargement\b|d[ée]chargement|\bladen\b|\bentladen\b|\btermin\b|\bprzed godz|po godz|do godz|od godz)/i;
+const ADDR_POSTAL=/(^|[\s,])((?:[A-Z]{1,3}[-\s]?)?\d{4,5}(?:[-\s]\d{3})?|\d{2}-\d{3})\s+\p{L}/u;
+const parseAddrStops=text=>{
+  const segs=String(text||'').split(/[,\n]+/).map(x=>x.trim()).filter(Boolean);
+  const stops=[];let parts=[];let pendNotes=[];let last=null;
+  const close=()=>{if(!parts.length)return;last={addr:parts.join(', '),notes:pendNotes};stops.push(last);parts=[];pendNotes=[];};
+  segs.forEach(sg=>{
+    const postal=ADDR_POSTAL.test(sg);
+    if(postal){
+      parts.push(sg.replace(/\s+/g,' '));
+      // kod pocztowy + miasto zamyka przystanek (ewentualnie dopisze się kraj w następnym segmencie)
+      close();
+      return;
+    }
+    if(ADDR_COUNTRIES.test(sg)){if(last&&!parts.length&&!last.countryDone){last.addr+=', '+sg;last.countryDone=true;}else parts.push(sg);return;}
+    if(ADDR_NOTE.test(sg)){
+      if(parts.length===0&&last)last.notes.push(sg);        // uwaga po zamkniętym przystanku dotyczy tego przystanku
+      else pendNotes.push(sg);                               // uwaga przed adresem / w środku — dla następnego przystanku
+      return;
+    }
+    parts.push(sg);
+  });
+  if(parts.length)close();
+  else if(pendNotes.length&&last)last.notes.push(...pendNotes);
+  return stops;
+};
+const AddrLinks=({text,compact,ellipsis})=>{
+  const stops=useMemo(()=>parseAddrStops(text),[text]);
+  if(!String(text||'').trim())return compact?null:null;
+  if(!stops.length)return <span style={{fontSize:compact?11:12,opacity:.8}}>{text}</span>;
+  return <div data-testid="addr-links" style={{display:'flex',flexDirection:'column',gap:compact?3:5,marginTop:compact?2:6}}>
+    {stops.map((st,i)=><div key={i} style={{fontSize:compact?11:12,lineHeight:1.35,...(ellipsis?{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}:{})}} title={st.addr+(st.notes.length?' — '+st.notes.join('; '):'')}>
+      {stops.length>1&&<span style={{opacity:.55,marginRight:4}}>{i+1}.</span>}
+      <a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(st.addr)} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()} style={{color:'#4C9AFF',textDecoration:'underline',textUnderlineOffset:2}}><i className="ti ti-map-pin" style={{marginRight:3}}/>{st.addr}</a>
+      {st.notes.length>0&&<span style={{opacity:.7,marginLeft:6}}>· {st.notes.join(' · ')}</span>}
+    </div>)}
+  </div>;
+};
 // nawigacja po polach jak w Excelu: Enter / strzałki przechodzą między polami (onEnd — Enter w ostatnim polu)
 const gridNav=onEnd=>e=>{
   const t=e.target;const tag=t.tagName;
@@ -5391,7 +5431,7 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
     else if(type==='num')el=<input style={inp} type="number" step="0.01" value={v} onChange={e=>setF(r._key,k,e.target.value)} data-testid={'pf-'+k}/>;
     else if(type==='date')el=<input style={inp} type="date" value={v} onChange={e=>setF(r._key,k,e.target.value)}/>;
     else el=<input style={inp} value={v} onChange={e=>setF(r._key,k,e.target.value)} data-testid={'pf-'+k}/>;
-    return <div key={k} style={bare?{minWidth:0}:{gridColumn:(startNew?'1 / ':'')+'span '+(span||3),minWidth:0}}><label style={C.lbl}>{label}</label>{el}</div>;
+    return <div key={k} style={bare?{minWidth:0}:{gridColumn:(startNew?'1 / ':'')+'span '+(span||3),minWidth:0}}><label style={C.lbl}>{label}</label>{el}{(k==='load_address'||k==='unload_address')&&<AddrLinks text={v}/>}</div>;
   };
   const rateField=r=><div key="rate" style={{gridColumn:'span 4',minWidth:0,display:'flex',flexDirection:'column',alignItems:'flex-end'}}><div><label style={C.lbl}>Fracht i waluta</label><div style={{display:'flex',gap:6,alignItems:'center'}}>
     <input style={{...inp,width:'11ch',minWidth:110,flex:'0 0 auto',boxSizing:'content-box'}} type="number" step="0.01" value={r.rate==null?'':r.rate} onChange={e=>setF(r._key,'rate',e.target.value)} data-testid="pf-rate"/>
@@ -5547,8 +5587,8 @@ const OrdersListLimited=({db})=>{
         <thead><tr>{['Nr zlecenia','Załadunek','Rozładunek','Pojazd / kierowca','Zlecenie PDF','Faktura','Doręczenie dokumentów'].map(h=><th key={h} style={{...C.th,padding:'9px 16px',whiteSpace:'nowrap',textAlign:'left'}}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(o=>{const li=invForOrder(o,invoices||[]);return<tr key={o.id} data-testid="ol-row">
           <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',fontFamily:'monospace',fontSize:11,whiteSpace:'nowrap'}}>{o.order_number||o.number||'–'}</td>
-          <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',whiteSpace:'normal',minWidth:200,maxWidth:270}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.load_date||'–'}</div><div style={{fontSize:11,opacity:.75,marginTop:2,lineHeight:1.35}}>{o.load_address||''}</div></td>
-          <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',whiteSpace:'normal',minWidth:200,maxWidth:270}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.unload_date||'–'}</div><div style={{fontSize:11,opacity:.75,marginTop:2,lineHeight:1.35}}>{o.unload_address||''}</div></td>
+          <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',whiteSpace:'normal',minWidth:200,maxWidth:270}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.load_date||'–'}</div><AddrLinks compact text={o.load_address}/></td>
+          <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',whiteSpace:'normal',minWidth:200,maxWidth:270}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.unload_date||'–'}</div><AddrLinks compact text={o.unload_address}/></td>
           <td style={{...C.td,padding:'9px 16px',verticalAlign:'top',whiteSpace:'nowrap'}}><div style={{fontWeight:500}}>{o.vehicle_reg||'–'}</div><div style={{fontSize:11,opacity:.75,marginTop:2}}>{o.driver_name||'–'}</div></td>
           <td style={{...C.td,padding:'9px 16px',verticalAlign:'top'}}>{o.order_pdf_page1?<button type="button" data-testid="ol-pdf" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} title="Podgląd zlecenia (1. strona)" onClick={()=>setPdfPreview({img:o.order_pdf_page1,name:o.order_pdf_name||o.order_number})}><i className="ti ti-file-type-pdf"/></button>:<span style={{opacity:.4}}>–</span>}</td>
           <td style={{...C.td,padding:'9px 16px',verticalAlign:'top'}}>{li?<span style={{display:'inline-flex',alignItems:'center',gap:5}}><span style={{fontFamily:'monospace',fontSize:11,color:'#3B6D11'}}>{li.number}</span><button type="button" data-testid="ol-inv" title="Podgląd faktury" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} onClick={()=>openPrev(li.id)}><i className="ti ti-eye"/></button></span>:<span style={{opacity:.5,fontSize:11}}>brak faktury</span>}</td>
@@ -5794,8 +5834,8 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
               {linkedInv.delivery_date&&<span style={{display:'inline-block',width:7,height:7,minWidth:7,borderRadius:'50%',background:'#EF9F27',flexShrink:0}}/>}
             </button>}
           </td>
-          <td style={tdS} title={o.load_address}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{o.load_address||'–'}</div></td>
-          <td style={tdS} title={o.unload_address}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{o.unload_address||'–'}</div></td>
+          <td style={tdS} title={o.load_address}>{o.load_address?<AddrLinks compact ellipsis text={o.load_address}/>:'–'}</td>
+          <td style={tdS} title={o.unload_address}>{o.unload_address?<AddrLinks compact ellipsis text={o.unload_address}/>:'–'}</td>
           <td style={{...tdS,fontSize:11}}>
             <div style={{whiteSpace:'nowrap',color:'#555'}}>{o.load_date||'–'}</div>
             <div style={{whiteSpace:'nowrap',color:'#888',fontSize:10}}>{o.unload_date||'–'}</div>
@@ -14305,7 +14345,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r194</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r195</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
