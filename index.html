@@ -2509,11 +2509,15 @@ const ImiQuickModal=({driver,initialFiles,onClose,setDrivers})=>{
   const inp={...C.inp,padding:'4px 7px',fontSize:12};
   return(<Modal title={'Dokumenty IMI — '+(driver.first_name||'')+' '+(driver.last_name||'')} onClose={onClose}>
     <datalist id="imi-countries">{IMI_COUNTRIES.map(c=><option key={c} value={c}/>)}</datalist>
-    <div data-testid="imi-drop" {...dropZone(add)} style={{border:'2px dashed #8aa0b8',borderRadius:10,padding:'14px',textAlign:'center',marginBottom:10,position:'relative',fontSize:12}}>
+    {docs.length>0?<div data-testid="imi-drop" {...dropZone(add)} style={{display:'flex',alignItems:'center',gap:10,marginBottom:10,padding:'8px 10px',borderRadius:10,border:'1.5px solid #3FB27F',background:'rgba(63,178,127,.12)'}}>
+      <i className="ti ti-circle-check-filled" style={{color:'#3FB27F',fontSize:18}}/><span style={{flex:1,fontSize:12,fontWeight:600,color:'#3FB27F'}}>{busy?'Wgrywam…':'Wgrane pliki IMI: '+docs.length}</span>
+      <label style={{...C.btn,padding:'4px 10px',fontSize:11,cursor:'pointer',position:'relative',overflow:'hidden',display:'inline-flex',alignItems:'center',gap:4}}><i className="ti ti-plus"/> Dodaj kolejny
+        <input data-testid="imi-input" type="file" multiple accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';if(fl.length)add(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label></div>
+    :<div data-testid="imi-drop" {...dropZone(add)} style={{border:'2px dashed #8aa0b8',borderRadius:10,padding:'14px',textAlign:'center',marginBottom:10,position:'relative',fontSize:12}}>
       <i className="ti ti-cloud-upload" style={{fontSize:22,display:'block',marginBottom:3}}/>
       {busy?'Wgrywam…':'Przeciągnij tu pliki IMI (PDF lub zdjęcia) albo kliknij, by wybrać'}
       <input data-testid="imi-input" type="file" multiple accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';if(fl.length)add(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/>
-    </div>
+    </div>}
     {msg&&<div style={{fontSize:11,color:'#A32D2D',marginBottom:6}}>{msg}</div>}
     <div style={{display:'flex',flexDirection:'column',gap:6}}>
       {docs.map(d=><div key={d.id} data-testid="imi-row" style={{display:'grid',gridTemplateColumns:'1.1fr 1fr auto',gap:8,alignItems:'center'}}>
@@ -2769,12 +2773,25 @@ const DrvScanBox=({form,setForm,fk,docKey,onErr})=>{
   const add=async fs=>{if(!fs[0])return;setBusy(true);await drvUploadScan(fs[0],fk,setForm,onErr);setBusy(false);};
   return<div style={{gridColumn:'1 / -1'}}>
     <label style={C.lbl}>Skan dokumentu</label>
-    <div data-testid="scan-drop" {...dropZone(add)} style={{border:'2px dashed #8aa0b8',borderRadius:10,padding:'12px',textAlign:'center',position:'relative',fontSize:12}}>
-      <i className="ti ti-cloud-upload" style={{fontSize:20,display:'block',marginBottom:2}}/>
-      {busy?'Wgrywam…':file?'Przeciągnij nowy plik, aby zastąpić, lub kliknij':'Przeciągnij tu plik (PDF lub zdjęcie) albo kliknij, by wybrać'}
-      <input data-testid="scan-input" type="file" accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';add(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/>
+    {file?<div data-testid="scan-loaded" {...dropZone(add)} style={{display:'flex',alignItems:'center',gap:12,padding:10,borderRadius:10,border:'1.5px solid #3FB27F',background:'rgba(63,178,127,.12)'}}>
+      <div onClick={()=>setPrev(p=>!p)} title="Podgląd" style={{width:64,height:64,flexShrink:0,borderRadius:8,overflow:'hidden',background:'rgba(255,255,255,.08)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',border:'1px solid rgba(255,255,255,.2)'}}>
+        {isPdfFile(file,name)?<i className="ti ti-file-type-pdf" style={{fontSize:32,color:'#E24B4A'}}/>:<img src={file} alt="" style={{width:'100%',height:'100%',objectFit:'cover'}}/>}
+      </div>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{display:'flex',alignItems:'center',gap:5,color:'#3FB27F',fontWeight:600,fontSize:13}}><i className="ti ti-circle-check-filled"/>{busy?'Wgrywam…':'Plik wgrany'}</div>
+        <div style={{fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',opacity:.85}}>{name||'załączony plik'}</div>
+        <div style={{display:'flex',gap:6,marginTop:6,flexWrap:'wrap'}}>
+          <button type="button" style={{...C.btn,padding:'3px 9px',fontSize:11,color:'#185FA5'}} onClick={()=>setPrev(p=>!p)}><i className="ti ti-eye"/> {prev?'Ukryj podgląd':'Podgląd'}</button>
+          <label style={{...C.btn,padding:'3px 9px',fontSize:11,cursor:'pointer',position:'relative',overflow:'hidden',display:'inline-flex',alignItems:'center',gap:4}}><i className="ti ti-plus"/> Dodaj kolejny (zastąp)<input data-testid="scan-input" type="file" accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';add(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
+          <button type="button" style={{...C.btn,padding:'3px 9px',fontSize:11,color:'#E24B4A'}} title="Usuń plik" onClick={()=>setForm(p=>({...p,[fk]:'',[fk+'_name']:''}))}><i className="ti ti-trash"/> Usuń</button>
+        </div>
+      </div>
     </div>
-    {file&&<div style={{display:'flex',alignItems:'center',gap:6,fontSize:12,marginTop:6}}><i className="ti ti-circle-check" style={{color:'#3FB27F'}}/><span style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{name||'załączony plik'}</span><button type="button" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} title="Podgląd" onClick={()=>setPrev(p=>!p)}><i className="ti ti-eye"/></button><button type="button" style={{...C.btn,padding:'2px 6px'}} title="Usuń plik" onClick={()=>setForm(p=>({...p,[fk]:'',[fk+'_name']:''}))}><i className="ti ti-trash"/></button></div>}
+    :<div data-testid="scan-drop" {...dropZone(add)} style={{border:'2px dashed #8aa0b8',borderRadius:10,padding:'12px',textAlign:'center',position:'relative',fontSize:12}}>
+      <i className="ti ti-cloud-upload" style={{fontSize:20,display:'block',marginBottom:2}}/>
+      {busy?'Wgrywam…':'Przeciągnij tu plik (PDF lub zdjęcie) albo kliknij, by wybrać'}
+      <input data-testid="scan-input" type="file" accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';add(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/>
+    </div>}
     {prev&&file&&<div style={{marginTop:6}}>{isPdfFile(file,name)?<iframe src={file} title="podgląd" style={{width:'100%',height:340,border:'none',borderRadius:6,background:'#fff'}}/>:<img src={file} style={{maxWidth:'100%',maxHeight:340,borderRadius:6}}/>}</div>}
     <label data-testid="doc-noscan" style={{display:'flex',gap:6,alignItems:'center',fontSize:12,marginTop:8}}><input type="checkbox" checked={!!(form.no_scan&&form.no_scan[docKey])} onChange={e=>setForm(p=>({...p,no_scan:{...(p.no_scan||{}),[docKey]:e.target.checked}}))}/> Skan niepotrzebny — nie pokazuj braku pliku na czerwono</label>
   </div>;
@@ -2957,7 +2974,8 @@ const DrvSecForm=({driver,sec,isNew,initialFiles,setDrivers,onClose,onSaved})=>{
     if(sec==='labor')return<DrvLaborBody form={form} setForm={setForm} onErr={setErr}/>;
     if(sec==='docs'){const dl=form.documents||[];
       return<div>
-        <div {...dropZone(addOtherFiles)} style={{border:'2px dashed #8aa0b8',borderRadius:10,padding:12,textAlign:'center',position:'relative',fontSize:12}}><i className="ti ti-cloud-upload" style={{fontSize:20,display:'block'}}/>Przeciągnij tu pliki albo kliknij<input type="file" multiple accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';addOtherFiles(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></div>
+        {dl.length>0?<div {...dropZone(addOtherFiles)} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 10px',borderRadius:10,border:'1.5px solid #3FB27F',background:'rgba(63,178,127,.12)'}}><i className="ti ti-circle-check-filled" style={{color:'#3FB27F',fontSize:18}}/><span style={{flex:1,fontSize:12,fontWeight:600,color:'#3FB27F'}}>Wgrane pliki: {dl.length}</span><label style={{...C.btn,padding:'4px 10px',fontSize:11,cursor:'pointer',position:'relative',overflow:'hidden',display:'inline-flex',alignItems:'center',gap:4}}><i className="ti ti-plus"/> Dodaj kolejny<input type="file" multiple accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';addOtherFiles(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label></div>
+        :<div {...dropZone(addOtherFiles)} style={{border:'2px dashed #8aa0b8',borderRadius:10,padding:12,textAlign:'center',position:'relative',fontSize:12}}><i className="ti ti-cloud-upload" style={{fontSize:20,display:'block'}}/>Przeciągnij tu pliki albo kliknij<input type="file" multiple accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';addOtherFiles(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></div>}
         {dl.map((m,i)=><div key={i} style={{display:'flex',gap:6,alignItems:'center',marginTop:6,fontSize:12}}><i className="ti ti-file"/><span style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{m.name}</span><span style={{opacity:.6,fontSize:10}}>{m.uploaded||''}</span><button type="button" style={{...C.btn,padding:'2px 6px'}} onClick={()=>window.open(m.data,'_blank')}><i className="ti ti-eye"/></button><button type="button" style={{...C.btn,padding:'2px 6px'}} onClick={()=>setF('documents',dl.filter((_,j)=>j!==i))}><i className="ti ti-trash"/></button></div>)}
         {dl.length===0&&<div style={{fontSize:11,opacity:.6,marginTop:6}}>Brak plików.</div>}
       </div>;}
@@ -14219,7 +14237,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r182</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r183</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
