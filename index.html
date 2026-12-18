@@ -1839,6 +1839,7 @@ const ORDER_IMPORT_FIELDS=[
   {key:'rate_hotel',label:'Hotel'},
   {key:'rate_highway',label:'Autostrady'},
   {key:'rate_parking',label:'Parking'},
+  {key:'rate_other',label:'Inne'},
   {key:'status',label:'Status'},
   {key:'notes',label:'Uwagi'},
   {key:'pdf_url',label:'Link do PDF zlecenia (Google Drive)'},
@@ -5383,7 +5384,7 @@ const OvpSign=({neg,onChange,testid,compact})=><div data-testid={testid} role="g
   {[[false,'Powiększ','ti-plus'],[true,'Pomniejsz','ti-minus']].map(([v,l,ic])=><button key={l} type="button" tabIndex={-1} onMouseDown={e=>e.preventDefault()} data-testid={testid+(v?'-neg':'-pos')} onClick={()=>onChange(v)} style={{position:'relative',zIndex:1,flex:1,border:'none',background:'transparent',cursor:'pointer',padding:compact?'3px 8px':'6px 12px',fontSize:compact?11:12,fontWeight:600,whiteSpace:'nowrap',color:neg===v?'#fff':'inherit'}}><i className={'ti '+ic}/> {l}</button>)}
 </div>;
 const PDF_MANUAL=[
-  ['kilometers','Przebieg','km'],['rate_hotel','Hotel','cur'],['rate_highway','Autostrady','cur'],['rate_parking','Parking','cur'],['overpay','Nadpłata','ovp'],
+  ['kilometers','Przebieg','km'],['rate_hotel','Hotel','cur'],['rate_highway','Autostrady','cur'],['rate_parking','Parking','cur'],['rate_other','Inne','cur'],['overpay','Nadpłata','ovp'],
 ];
 const OrderPdfPanel=({db,drop,onSaved})=>{
   const [orders,setOrders]=db.orders;const [ovp,setOvp]=db.overpayments;
@@ -5477,14 +5478,14 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
       <div data-testid="pdf-manual" style={{marginTop:14,padding:'12px 14px',borderRadius:10,background:'rgba(24,95,165,0.10)',border:'2px solid #185FA5'}}>
         <div style={{fontSize:13,fontWeight:700,color:'#185FA5',marginBottom:2,display:'flex',alignItems:'center',gap:6}}><i className="ti ti-pencil"/> Uzupełnij ręcznie</div>
         <div style={{fontSize:11,color:'#666',marginBottom:10}}>Tych danych nie ma w PDF. Puste pola zostaną zapisane jako brak. Nadpłata: przełącznik Powiększ/Pomniejsz (nie wlicza się do średniej za km). Enter i strzałki przechodzą między polami.</div>
-        <div onKeyDown={gridNav()} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:12}}>
+        <div onKeyDown={gridNav()} style={{display:'grid',gridTemplateColumns:'repeat(7,minmax(0,1fr))',gap:10}}>
           {PDF_MANUAL.map(([k,label,kind])=>{
             const sy=kind==='km'?'km':(OVP_SYM[r.currency||'EUR']||r.currency);
-            return <div key={k} style={kind==='ovp'?{gridColumn:'span 2'}:undefined}>
-              <div style={{marginBottom:4}}><label style={{fontSize:13,fontWeight:700,color:'var(--lbl-tx)'}}>{label} <span style={{fontWeight:500,color:'#888'}}>({sy})</span></label></div>
+            return <div key={k} style={kind==='ovp'?{gridColumn:'span 2'}:{minWidth:0}}>
+              <div style={{marginBottom:4}}><label style={{fontSize:12,fontWeight:700,color:'var(--lbl-tx)'}}>{label} <span style={{fontWeight:500,color:'#888'}}>({sy})</span></label></div>
               <div style={{position:'relative'}}>
               <input data-testid={'pf-'+k} type="number" step={kind==='km'?'1':'0.01'} placeholder={kind==='km'?'0':'0.00'} value={r[k]==null?'':r[k]} onChange={e=>setF(r._key,k,e.target.value)}
-                style={{width:'100%',minWidth:0,boxSizing:'border-box',paddingRight:kind==='ovp'?190:12,fontSize:18,fontWeight:600,padding:'10px 12px',borderRadius:8,border:'2px solid #185FA5',background:'var(--inp)',color:'var(--inp-tx)',outline:'none'}}/>
+                style={{width:'100%',minWidth:0,boxSizing:'border-box',paddingRight:kind==='ovp'?180:10,fontSize:15,fontWeight:600,padding:'6px 10px',borderRadius:8,border:'2px solid #185FA5',background:'var(--inp)',color:'var(--inp-tx)',outline:'none'}}/>
               {kind==='ovp'&&<div style={{position:'absolute',right:6,top:'50%',transform:'translateY(-50%)'}}><OvpSign testid="pf-ovp-sign" neg={String(r[k]||'').trim().startsWith('-')} onChange={ng=>{const a=String(r[k]==null?'':r[k]).replace('-','');setF(r._key,k,ng?(a?'-'+a:'-'):a);}}/></div>}
               </div>
             </div>;
@@ -5859,7 +5860,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
           <td style={{...tdS,textAlign:'right'}}>{o.rate_hotel?`${parseFloat(o.rate_hotel).toFixed(2)}`:'–'}</td>
           <td style={{...tdS,textAlign:'right'}}>{o.rate_highway?`${parseFloat(o.rate_highway).toFixed(2)}`:'–'}</td>
           <td style={{...tdS,textAlign:'right'}}>{o.rate_parking?`${parseFloat(o.rate_parking).toFixed(2)}`:'–'}</td>
-          <td style={{...tdS,textAlign:'right',fontWeight:500}}>{(()=>{const netFreight=freight-highway-parking-hotel-extrasSum;return km>0?`${(netFreight/km).toFixed(3)}`:'–';})()}</td>
+          <td style={{...tdS,textAlign:'right',fontWeight:500}}>{(()=>{const netFreight=freight-highway-parking-hotel-(parseFloat(o.rate_other)||0)-extrasSum;return km>0?`${(netFreight/km).toFixed(3)}`:'–';})()}</td>
           <td style={{...tdS,textAlign:'right',fontWeight:600,color:profitPLN===null?'#aaa':profitPLN>=0?'#3B6D11':'#A32D2D'}}>
             {profitPLN===null?'–':`${profitPLN>=0?'+':''}${profitPLN.toFixed(0)} zł`}
           </td>
@@ -6064,6 +6065,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
           <div><label style={C.lbl}>Hotel ({sym})</label><input style={C.inp} type="number" step="0.01" value={form.rate_hotel||''} onChange={e=>setForm(p=>({...p,rate_hotel:e.target.value}))} onKeyDown={handleEnterNext}/></div>
           <div><label style={C.lbl}>Autostrady ({sym})</label><input style={C.inp} type="number" step="0.01" value={form.rate_highway||''} onChange={e=>setForm(p=>({...p,rate_highway:e.target.value}))} onKeyDown={handleEnterNext}/></div>
           <div><label style={C.lbl}>Parking ({sym})</label><input style={C.inp} type="number" step="0.01" value={form.rate_parking||''} onChange={e=>setForm(p=>({...p,rate_parking:e.target.value}))} onKeyDown={handleEnterNext}/></div>
+          <div><label style={C.lbl}>Inne ({sym})</label><input style={C.inp} type="number" step="0.01" value={form.rate_other||''} onChange={e=>setForm(p=>({...p,rate_other:e.target.value}))} onKeyDown={handleEnterNext}/></div>
           <div><label style={C.lbl} title="Dodatnia kwota zwiększa stan nadpłat, ujemna go zmniejsza. Nie wlicza się do średniej stawki za km.">Nadpłata ({sym}) <span style={{color:'#888'}}>+ / −</span></label><input data-testid="form-overpay" style={C.inp} type="number" step="0.01" value={form.overpay||''} onChange={e=>setForm(p=>({...p,overpay:e.target.value}))} onKeyDown={handleEnterNext}/></div>
         </div>
         <div style={{marginTop:10}}>
@@ -6078,7 +6080,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         </div>
         {(()=>{
           const freight=parseFloat(form.rate)||0;
-          const hw=parseFloat(form.rate_highway)||0,pk=parseFloat(form.rate_parking)||0;
+          const hw=parseFloat(form.rate_highway)||0,pk=(parseFloat(form.rate_parking)||0)+(parseFloat(form.rate_other)||0);
           const ex=extras.reduce((s,e)=>s+(parseFloat(e.amount)||0),0);
           const deductions=hw+pk+ex;const netKm=freight-deductions;
           const km=parseFloat(form.kilometers)||0;
@@ -14357,7 +14359,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r197</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r198</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
