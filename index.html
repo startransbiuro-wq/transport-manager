@@ -5291,7 +5291,7 @@ const PDF_AUTO=[
 const PDF_MANUAL=[
   ['kilometers','Przebieg','km'],['rate_hotel','Hotel','cur'],['rate_highway','Autostrady','cur'],['rate_parking','Parking','cur'],['overpay','Nadpłata','ovp'],
 ];
-const OrderPdfPanel=({db})=>{
+const OrderPdfPanel=({db,drop})=>{
   const [orders,setOrders]=db.orders;const [ovp,setOvp]=db.overpayments;
   const [contractors]=db.contractors;const [vehicles]=db.vehicles;const [drivers]=db.drivers;const [trips]=db.trips;
   const [rows,setRows]=useState([]);const [busy,setBusy]=useState('');const [info,setInfo]=useState(null);
@@ -5353,7 +5353,11 @@ const OrderPdfPanel=({db})=>{
   return(<div>
     <div style={{...C.card,padding:'12px 14px',marginBottom:12}}>
       <div style={{fontSize:12,color:'#555',marginBottom:8}}>Wgraj PDF zlecenia (można kilka naraz). Aplikacja odczyta numer, pojazd, daty, adresy i fracht, a Ty uzupełnisz przebieg, hotel, autostrady, parking i ewentualną nadpłatę. Zlecenia o numerze, który już jest w systemie, są pomijane.</div>
-      <label style={{...C.btnP,cursor:'pointer',position:'relative',overflow:'hidden',display:'inline-block'}} data-testid="pdf-pick"><i className="ti ti-file-type-pdf"/> Wgraj PDF zlecenia<input data-testid="imp-pdf" type="file" accept="application/pdf,.pdf" multiple disabled={!!busy} onChange={e=>{const f=e.target.files;onFiles(f);e.target.value='';}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
+      {drop?<div data-testid="pdf-drop" {...dropZone(fs=>onFiles(fs.filter(f=>/pdf$/i.test(f.name)||f.type==='application/pdf')))} style={{border:'2px dashed #8aa0b8',borderRadius:12,padding:'22px 14px',textAlign:'center',marginBottom:10,width:'100%',boxSizing:'border-box'}}>
+        <i className="ti ti-cloud-upload" style={{fontSize:30,display:'block',marginBottom:4}}/>
+        <div style={{fontSize:13,marginBottom:10}}>{busy?'Wczytuję…':'Przeciągnij tu PDF zlecenia (można kilka naraz)'}</div>
+        <label style={{...C.btnP,cursor:'pointer',position:'relative',overflow:'hidden',display:'inline-block'}} data-testid="pdf-pick"><i className="ti ti-file-type-pdf"/> Przeglądaj…<input data-testid="imp-pdf" type="file" accept="application/pdf,.pdf" multiple disabled={!!busy} onChange={e=>{const f=e.target.files;onFiles(f);e.target.value='';}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
+      </div>:<label style={{...C.btnP,cursor:'pointer',position:'relative',overflow:'hidden',display:'inline-block'}} data-testid="pdf-pick"><i className="ti ti-file-type-pdf"/> Wgraj PDF zlecenia<input data-testid="imp-pdf" type="file" accept="application/pdf,.pdf" multiple disabled={!!busy} onChange={e=>{const f=e.target.files;onFiles(f);e.target.value='';}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>}
       {busy&&<span style={{marginLeft:10,fontSize:11,color:'#888'}}>{busy}</span>}
       {info&&info.saved!=null&&<div style={{marginTop:8,fontSize:12,color:'#2D7A3E'}}>Zapisano zleceń: {info.saved}{info.ovp?`, wpisów nadpłat: ${info.ovp}`:''}.</div>}
       {info&&info.duplicates&&info.duplicates.length>0&&<div style={{marginTop:8,fontSize:11,color:'#854F0B'}}>Pominięto (numer już istnieje): {info.duplicates.join(', ')}</div>}
@@ -5437,14 +5441,14 @@ const OverpayPanel=({db})=>{
   </div>);
 };
 const Orders=props=>{
-  const [tab,setTab]=useState(props.limited?'pdf':'list');
-  const tabs=[['list','Lista zleceń','ti-list'],['pdf','Dodaj z PDF','ti-file-type-pdf'],['ovp','Nadpłaty','ti-coin']];
+  const [tab,setTab]=useState('list');
+  const tabs=props.limited?[['list','Lista zleceń','ti-list'],['ovp','Nadpłaty','ti-coin']]:[['list','Lista zleceń','ti-list'],['pdf','Dodaj z PDF','ti-file-type-pdf'],['ovp','Nadpłaty','ti-coin']];
   return(<div>
     <div style={{display:'flex',gap:6,marginBottom:12,flexWrap:'wrap'}}>
       {tabs.map(([id,l,ic])=><button key={id} data-testid={'ord-tab-'+id} style={{...C.btn,...(tab===id?{background:'#185FA5',color:'#fff'}:{})}} onClick={()=>setTab(id)}><i className={'ti '+ic}/> {l}</button>)}
     </div>
     {tab==='list'&&(props.limited?<OrdersListLimited db={props.db}/>:<OrdersList {...props}/>)}
-    {tab==='pdf'&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Dodaj zlecenia z PDF</h1><OrderPdfPanel db={props.db}/></div>}
+    {tab==='pdf'&&!props.limited&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Dodaj zlecenia z PDF</h1><OrderPdfPanel db={props.db}/></div>}
     {tab==='ovp'&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Nadpłaty — stan i historia</h1><OverpayPanel db={props.db}/></div>}
   </div>);
 };
@@ -5457,7 +5461,7 @@ const Orders=props=>{
 const OrdersListLimited=({db})=>{
   const [orders,setOrders]=db.orders;const [contractors]=db.contractors;const [invoices]=db.invoices;
   const [prevId,setPrevId]=useState(null);const [mounted,setMounted]=useState(false);
-  const [q,setQ]=useState('');const [all,setAll]=useState(false);
+  const [q,setQ]=useState('');const [all,setAll]=useState(false);const [adding,setAdding]=useState(false);
   const [month,setMonth]=useState(today().slice(0,7));
   const cname=id=>{const c=(contractors||[]).find(x=>x.id===id);return c?(c.name||c.short_name||''):'';};
   const rows=useMemo(()=>{
@@ -5472,7 +5476,11 @@ const OrdersListLimited=({db})=>{
   const setDocs=(id,v)=>setOrders(p=>p.map(o=>o.id===id?{...o,docs_received:v}:o));
   const openPrev=id=>{setMounted(true);setPrevId(id);};
   return<div data-testid="ord-limited">
-    <h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Lista zleceń</h1>
+    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,margin:'0 0 10px'}}>
+      <h1 style={{fontSize:18,fontWeight:500,margin:0}}>Lista zleceń</h1>
+      <button type="button" data-testid="ol-add" style={adding?C.btn:C.btnP} onClick={()=>setAdding(v=>!v)}><i className={'ti '+(adding?'ti-x':'ti-plus')}/> {adding?'Zamknij':'Dodaj zlecenie'}</button>
+    </div>
+    {adding&&<div data-testid="ol-add-panel" style={{marginBottom:14}}><OrderPdfPanel db={db} drop/></div>}
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
       <input type="month" data-testid="ol-month" style={{...C.inp,width:'auto'}} value={month} disabled={all} onChange={e=>setMonth(e.target.value)}/>
       <label style={{display:'flex',gap:5,alignItems:'center',fontSize:12}}><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> wszystkie miesiące</label>
@@ -5490,7 +5498,7 @@ const OrdersListLimited=({db})=>{
           <td style={{...C.td,fontWeight:500}}>{o.vehicle_reg||'–'}</td>
           <td style={C.td}>{o.driver_name||'–'}</td>
           <td style={C.td}>{li?<span style={{display:'inline-flex',alignItems:'center',gap:5}}><span style={{fontFamily:'monospace',fontSize:11,color:'#3B6D11'}}>{li.number}</span><button type="button" data-testid="ol-inv" title="Podgląd faktury" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} onClick={()=>openPrev(li.id)}><i className="ti ti-eye"/></button></span>:<span style={{opacity:.5,fontSize:11}}>brak faktury</span>}</td>
-          <td style={C.td}><input type="date" data-testid="ol-docs" style={{...C.inp,width:'auto',padding:'2px 6px',fontSize:11,borderColor:o.docs_received?undefined:'#E5A23C'}} value={o.docs_received||''} onChange={e=>setDocs(o.id,e.target.value)} title="Data otrzymania dokumentów do zlecenia"/>{!o.docs_received&&<div style={{fontSize:9,color:'#B7791F'}}>nie otrzymano</div>}</td>
+          <td style={C.td} data-testid="ol-docs">{o.docs_received?<span style={{color:'#3FB27F',fontWeight:500}}><i className="ti ti-circle-check"/> {o.docs_received}</span>:<span style={{opacity:.55,fontSize:11}}>nie otrzymano</span>}</td>
           <td style={C.td}><span style={bdg(o.status==='zakończone'?'green':o.status==='w realizacji'?'amber':o.status==='anulowane'?'red':'blue')}>{o.status||'nowe'}</span></td>
         </tr>;})}</tbody>
       </table>
@@ -14237,7 +14245,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r183</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r184</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>

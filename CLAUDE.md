@@ -7,4 +7,4 @@ przyszłych funkcjach (zlecenia, faktury, raporty, dashboard, finanse, eksporty)
 z których zysk można wyliczyć. Każda nowa funkcja dostępna dla spedytora musi to respektować.
 
 Spedytor widzi w module Zlecenia tylko: listę zleceń (`OrdersListLimited`, bez kwot), podgląd faktury (`Invoices previewOnly`),
-datę otrzymania dokumentów (`docs_received`), dodawanie zleceń z PDF i nadpłaty.
+datę otrzymania dokumentów (`docs_received`, tylko odczyt — ustawia ją admin), przycisk "Dodaj zlecenie" (PDF) na liście i nadpłaty.
