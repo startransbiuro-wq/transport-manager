@@ -13872,7 +13872,7 @@ const MessengerHostDispatcher=({db,profile,visible,onUnread})=>{
   return <StarMessenger.Host config={cfg} visible={visible} onUnread={onUnread}/>;
 };
 
-function App(){
+function App({linkUser}){
   const [active,setActive]=useState(()=>{
     // Po kliknięciu "Odśwież dane z chmury" strona robi pełne przeładowanie (żeby wymusić
     // świeże pobranie wszystkiego z Supabase) — bez tego wracalibyśmy zawsze na Panel główny.
@@ -13888,6 +13888,7 @@ function App(){
   const [loadErrors,setLoadErrors]=useState([]);
   const [currentUser,setCurrentUser]=useState(()=>{
     // Restore session from localStorage
+    if(linkUser)return linkUser; // wejście z linku spedytora (bez logowania)
     try{const s=localStorage.getItem('tm_session');return s?JSON.parse(s):null;}catch{return null;}
   });
 
@@ -13981,6 +13982,7 @@ function App(){
   };
 
   const handleLogout=async()=>{
+    if(linkUser)return;
     if(currentUser?.session?.access_token)await sbSignOut(currentUser.session.access_token);
     setCurrentUser(null);
     localStorage.removeItem('tm_session');
@@ -14032,7 +14034,7 @@ function App(){
         {msgUnread>0&&<span style={{...bdg('red'),fontSize:10}}>{msgUnread}</span>}
         <div style={{flex:1}}/>
         <a href={fullUrl} style={{...C.btn,textDecoration:'none',fontSize:11,padding:'4px 8px'}}>Pełna wersja</a>
-        <button style={{...C.btn,fontSize:11,padding:'4px 8px'}} title="Wyloguj" onClick={handleLogout}><i className="ti ti-logout"/></button>
+        {!linkUser&&<button style={{...C.btn,fontSize:11,padding:'4px 8px'}} title="Wyloguj" onClick={handleLogout}><i className="ti ti-logout"/></button>}
       </div>
       <div className="tm-paper tm-msgbox" style={{flex:1,minHeight:0,margin:0,borderRadius:0,overflow:'hidden'}}>
         <MessengerHostDispatcher db={{...db,drivers:[(db.drivers[0]||[]).filter(d=>d.position!=='spedytor'),db.drivers[1]]}} profile={profile} visible={true} onUnread={setMsgUnread}/>
@@ -14057,7 +14059,7 @@ function App(){
       <div style={{padding:'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)'}}>
         <div style={{display:'flex',alignItems:'center',gap:8}}>
           <div style={{width:32,height:32,background:'#F5B800',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#101922',fontSize:17}}/></div>
-          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r169</div></div>
+          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r170</div></div>
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14070,7 +14072,7 @@ function App(){
             <div style={{fontSize:12,fontWeight:600,color:'#fff',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{profile.full_name||profile.email}</div>
             <div style={{fontSize:9,color:'#888'}}><span style={bdg(isAdmin?'amber':'blue')}>{isAdmin?'Admin':'Pracownik'}</span></div>
           </div>
-          <button style={{...C.btn,padding:'3px 6px',marginLeft:'auto',flexShrink:0,background:'rgba(255,255,255,0.08)',border:'1px solid rgba(255,255,255,0.12)',color:'#C5CEDA'}} title="Wyloguj" onClick={handleLogout}><i className="ti ti-logout"/></button>
+          {!linkUser&&<button style={{...C.btn,padding:'3px 6px',marginLeft:'auto',flexShrink:0,background:'rgba(255,255,255,0.08)',border:'1px solid rgba(255,255,255,0.12)',color:'#C5CEDA'}} title="Wyloguj" onClick={handleLogout}><i className="ti ti-logout"/></button>}
         </div>
         <div style={{display:'flex',alignItems:'center',gap:5,fontSize:10}}>
           <span style={{width:6,height:6,borderRadius:'50%',background:sbStatus==='ok'?'#3B6D11':sbStatus==='error'?'#A32D2D':'#EF9F27',display:'inline-block'}}/>
@@ -14099,10 +14101,10 @@ function App(){
           {active===m.id&&<i className="ti ti-chevron-right" style={{marginLeft:'auto',color:'#888',fontSize:12}}/>}
         </button>
       ))}
-      <button onClick={()=>{handleLogout();setMobileMenuOpen(false);}} style={{display:'flex',alignItems:'center',gap:12,width:'100%',padding:'11px 14px',border:'none',background:'#fff',cursor:'pointer',color:'#A32D2D',borderTop:'1px solid rgba(0,0,0,0.08)'}}>
+      {!linkUser&&<button onClick={()=>{handleLogout();setMobileMenuOpen(false);}} style={{display:'flex',alignItems:'center',gap:12,width:'100%',padding:'11px 14px',border:'none',background:'#fff',cursor:'pointer',color:'#A32D2D',borderTop:'1px solid rgba(0,0,0,0.08)'}}>
         <div style={{width:30,height:30,borderRadius:8,background:'#FCEBEB',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><i className="ti ti-logout" style={{fontSize:15,color:'#A32D2D'}}/></div>
         <span style={{fontSize:13}}>Wyloguj się</span>
-      </button>
+      </button>}
     </div>}
 
 
@@ -14125,7 +14127,7 @@ function App(){
       </header>
       <div style={C.content} className="tm-content">
         {active==='dashboard'&&<Dashboard db={effectiveDb}/>}
-        {active==='kadry'&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={!isAdmin&&(profile.modules||[]).length>0&&(profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m))} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
+        {active==='kadry'&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={!isAdmin&&(profile.modules||[]).length>0&&(profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator')} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
         {active==='vehicles'&&<Vehicles db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
         {active==='repairs'&&<Repairs db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
@@ -14932,6 +14934,7 @@ const DispatcherShell=({token})=>{
   const wrap=child=><div data-testid="disp-shell" style={{position:'fixed',inset:0,display:'flex',flexDirection:'column',background:'var(--bg)',color:'var(--tx,#fff)'}}>{child}</div>;
   if(st==='loading')return wrap(<div style={{margin:'auto',fontSize:13,opacity:.7}}>Ładowanie…</div>);
   if(st==='bad'||st==='err')return wrap(<div style={{margin:'auto',textAlign:'center',padding:24,maxWidth:340}}><i className="ti ti-link-off" style={{fontSize:34,opacity:.6}}/><div style={{fontSize:15,fontWeight:600,margin:'10px 0 6px'}}>{st==='bad'?'Link jest nieaktywny':'Brak połączenia'}</div><div style={{fontSize:12,opacity:.75,marginBottom:12}}>{st==='bad'?(why||'Poproś administratora o nowy link (Kadry → Twoja karta).'):'Sprawdź internet i spróbuj ponownie.'}</div><button style={C.btn} onClick={load}>Spróbuj ponownie</button></div>);
+  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry'],full_name:name,email:''}}}/>;
   if(DISP_LINK_TEST)return wrap(<div data-testid="disp-test" style={{margin:'auto',fontSize:22,fontWeight:600}}>test linka</div>);
   return wrap(<>
     <div style={{display:'flex',alignItems:'center',gap:8,padding:'max(8px,env(safe-area-inset-top)) 12px 8px',borderBottom:'0.5px solid rgba(128,128,128,.3)'}}>
