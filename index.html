@@ -11346,39 +11346,58 @@ const LpNum=({value,onCommit,style,testid,min})=>{
   return<input data-testid={testid} type="number" min={min} style={style} value={t} onFocus={()=>{fo.current=true;}} onChange={e=>setT(e.target.value)} onBlur={()=>{fo.current=false;commit();}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();}}}/>;
 };
 const lpId=()=>'p'+Math.random().toString(36).slice(2,9);
-const LpPalFields=({d,set,d3,inp})=><>
-  <div style={{display:'grid',gridTemplateColumns:d3?'2fr repeat(3,1fr)':'2fr repeat(2,1fr)',gap:4,marginBottom:4}}>
-    <div><div style={{fontSize:9,opacity:.65}}>Nazwa</div><input data-testid="lp-f-label" style={inp} value={d.label} onChange={e=>set({...d,label:e.target.value})}/></div>
-    {[['l','Dł.'],['w','Szer.'],...(d3?[['h','Wys.']]:[])].map(([k,l])=><div key={k}><div style={{fontSize:9,opacity:.65}}>{l}</div><input data-testid={'lp-f-'+k} type="number" style={inp} value={d[k]===undefined||d[k]===null?'':d[k]} onChange={e=>set({...d,[k]:e.target.value})}/></div>)}
-  </div>
-  <div style={{display:'grid',gridTemplateColumns:d.qty===undefined?'1fr':'1fr 1fr',gap:4,marginBottom:4}}>
-    {d.qty!==undefined&&<div><div style={{fontSize:9,opacity:.65}}>Ilość (szt.)</div><input data-testid="lp-f-qty" type="number" min="1" style={inp} value={d.qty} onChange={e=>set({...d,qty:e.target.value})}/></div>}
-    <div><div style={{fontSize:9,opacity:.65}}>Rozładunek nr (1 = pierwszy)</div><input data-testid="lp-f-stop" type="number" min="1" style={inp} value={d.stop} onChange={e=>set({...d,stop:e.target.value})}/></div>
-  </div>
-  <div style={{marginBottom:4}}><div style={{fontSize:9,opacity:.65}}>Opis palety (widoczny na planie i dla kierowcy)</div><textarea data-testid="lp-f-desc" rows={2} style={{...inp,width:'100%',resize:'vertical',fontFamily:'inherit'}} placeholder="np. Klient X — szkło, ostrożnie" value={d.desc||''} onChange={e=>set({...d,desc:e.target.value})}/></div>
-  <div style={{display:'flex',gap:12,fontSize:11}}>
-    {d3&&<label style={{display:'flex',gap:4,alignItems:'center'}}><input data-testid="lp-f-stack" type="checkbox" checked={d.stackable!==false} onChange={e=>set({...d,stackable:e.target.checked})}/> piętrowalna</label>}
-    <label style={{display:'flex',gap:4,alignItems:'center'}}><input data-testid="lp-f-rot" type="checkbox" checked={d.rot!==false} onChange={e=>set({...d,rot:e.target.checked})}/> obrót dozwolony</label>
-  </div>
-</>;
+const LpStep=({value,onChange,min,testid,fi})=>{
+  const v=value===undefined||value===null?'':value;
+  const bump=k=>onChange(String(Math.max(min,(parseInt(v,10)||0)+k)));
+  const b={...C.btn,width:38,height:38,fontSize:20,fontWeight:700,justifyContent:'center',padding:0,flexShrink:0};
+  return<div style={{display:'flex',gap:6,alignItems:'center'}}>
+    <button type="button" style={b} onClick={()=>bump(-1)}>−</button>
+    <input data-testid={testid} type="number" min={min} style={{...fi,textAlign:'center',fontWeight:700,minWidth:0,flex:1}} value={v} onChange={e=>onChange(e.target.value)}/>
+    <button type="button" style={b} onClick={()=>bump(1)}>+</button>
+  </div>;
+};
+const LpPalFields=({d,set,d3,inp})=>{
+  const fi={...inp,padding:'8px 10px',fontSize:14};
+  const lb={fontSize:12,fontWeight:600,marginBottom:4,opacity:.9};
+  const dim=[['l','Długość'],['w','Szerokość'],...(d3?[['h','Wysokość']]:[])];
+  return<div style={{display:'flex',flexDirection:'column',gap:12}}>
+    <div>
+      <div style={lb}>Wymiary palety (cm)</div>
+      <div style={{display:'grid',gridTemplateColumns:d3?'1fr auto 1fr auto 1fr':'1fr auto 1fr',gap:6,alignItems:'end'}}>
+        {dim.map(([k,l],i)=><React.Fragment key={k}>{i>0&&<span style={{paddingBottom:10,opacity:.6,fontSize:16}}>×</span>}<div><div style={{fontSize:11,opacity:.65,marginBottom:2}}>{l}</div><input data-testid={'lp-f-'+k} type="number" placeholder="cm" style={fi} value={d[k]===undefined||d[k]===null?'':d[k]} onChange={e=>set({...d,[k]:e.target.value})}/></div></React.Fragment>)}
+      </div>
+    </div>
+    <div style={{display:'grid',gridTemplateColumns:d.qty===undefined?'1fr':'1fr 1fr',gap:12}}>
+      {d.qty!==undefined&&<div><div style={lb}>Ilość sztuk</div><LpStep testid="lp-f-qty" min={1} value={d.qty} onChange={v=>set({...d,qty:v})} fi={fi}/></div>}
+      <div><div style={lb}>Rozładunek nr</div><LpStep testid="lp-f-stop" min={1} value={d.stop} onChange={v=>set({...d,stop:v})} fi={fi}/><div style={{fontSize:10,opacity:.6,marginTop:2}}>1 = rozładunek jako pierwszy (przy drzwiach)</div></div>
+    </div>
+    <div><div style={lb}>Nazwa <span style={{fontWeight:400,opacity:.6}}>(opcjonalnie)</span></div><input data-testid="lp-f-label" style={fi} placeholder="np. EUR 120×80" value={d.label} onChange={e=>set({...d,label:e.target.value})}/></div>
+    <div><div style={lb}>Opis palety <span style={{fontWeight:400,opacity:.6}}>(widoczny na planie i dla kierowcy)</span></div><textarea data-testid="lp-f-desc" rows={2} style={{...fi,width:'100%',resize:'vertical',fontFamily:'inherit'}} placeholder="np. Klient Kowalski — szkło, ostrożnie" value={d.desc||''} onChange={e=>set({...d,desc:e.target.value})}/></div>
+    <div style={{display:'flex',gap:16,fontSize:13,flexWrap:'wrap'}}>
+      {d3&&<label style={{display:'flex',gap:6,alignItems:'center',cursor:'pointer'}}><input data-testid="lp-f-stack" type="checkbox" style={{width:16,height:16}} checked={d.stackable!==false} onChange={e=>set({...d,stackable:e.target.checked})}/> można piętrować</label>}
+      <label style={{display:'flex',gap:6,alignItems:'center',cursor:'pointer'}}><input data-testid="lp-f-rot" type="checkbox" style={{width:16,height:16}} checked={d.rot!==false} onChange={e=>set({...d,rot:e.target.checked})}/> można obracać</label>
+    </div>
+  </div>;
+};
 const LpAddForm=({d3,psizes,onAdd,onSaveSize,onDelSize,inp})=>{
   const [d,setD]=useState({label:'EUR 120×80',l:120,w:80,h:150,qty:1,stop:1,desc:'',stackable:false,rot:true});
   const [err,setErr]=useState('');
   const pick=(n,l,w,h)=>{setD({...d,label:n,l,w,h});setErr('');};
   const valid=()=>+d.l>0&&+d.w>0&&(!d3||+d.h>0);
-  return<div data-testid="lp-addform" style={{border:'0.5px dashed rgba(128,128,128,.5)',borderRadius:8,padding:'8px 10px',marginBottom:10}}>
-    <div style={{fontSize:10,opacity:.65,marginBottom:4}}>Wybierz rozmiar:</div>
-    <div style={{display:'flex',gap:5,flexWrap:'wrap',marginBottom:6}}>
-      {LP_PALLETS.map(p=><button key={p[0]} type="button" data-testid="lp-addp" style={{...C.btn,fontSize:10,padding:'2px 7px'}} onClick={()=>pick(p[0],p[1],p[2],p[3])}>{p[0]}</button>)}
-      <button type="button" data-testid="lp-addcustom" style={{...C.btn,fontSize:10,padding:'2px 7px'}} onClick={()=>pick('Własna','','',d3?'':100)}><i className="ti ti-ruler-2"/> Własny rozmiar</button>
+  const sel=(n,l,w,h)=>d.label===n&&+d.l===+l&&+d.w===+w&&(!d3||+d.h===+h);
+  const chip=on=>({...C.btn,fontSize:12,padding:'6px 10px',...(on?{background:'#178A5E',borderColor:'#178A5E',color:'#fff',fontWeight:600}:{})});
+  return<div data-testid="lp-addform" style={{border:'1px solid rgba(128,128,128,.4)',borderRadius:10,padding:'12px 14px',marginBottom:12}}>
+    <div style={{fontSize:12,fontWeight:600,marginBottom:6}}>1. Wybierz rozmiar</div>
+    <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:psizes.length?8:12}}>
+      {LP_PALLETS.map(p=><button key={p[0]} type="button" data-testid="lp-addp" style={chip(sel(p[0],p[1],p[2],p[3]))} onClick={()=>pick(p[0],p[1],p[2],p[3])}>{p[0]}</button>)}
+      <button type="button" data-testid="lp-addcustom" style={{...chip(d.label==='Własna'),borderStyle:'dashed'}} onClick={()=>pick('Własna','','',d3?'':100)}><i className="ti ti-ruler-2"/> Własny rozmiar</button>
     </div>
-    {psizes.length>0&&<div style={{display:'flex',gap:5,flexWrap:'wrap',marginBottom:6,alignItems:'center'}}><span style={{fontSize:10,opacity:.65}}>Moje rozmiary:</span>{psizes.map((x,i)=><span key={i} data-testid="lp-psize" style={{display:'inline-flex',alignItems:'center',border:'0.5px solid rgba(128,128,128,.5)',borderRadius:8,overflow:'hidden'}}><button type="button" style={{...C.btn,border:'none',borderRadius:0,fontSize:10,padding:'2px 7px'}} onClick={()=>pick(x.name,x.l,x.w,x.h)}>{x.name} ({x.l}×{x.w}{d3?'×'+x.h:''})</button><button type="button" data-testid="lp-psize-del" title="Usuń zapamiętany rozmiar" style={{...C.btn,border:'none',borderRadius:0,fontSize:10,padding:'2px 6px',color:'#E5484D'}} onClick={()=>{if(confirm('Usunąć zapamiętany rozmiar „'+x.name+'”?'))onDelSize(i);}}>✕</button></span>)}</div>}
+    {psizes.length>0&&<div style={{marginBottom:12}}><div style={{fontSize:11,opacity:.7,marginBottom:4}}>Moje zapamiętane rozmiary:</div><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{psizes.map((x,i)=><span key={i} data-testid="lp-psize" style={{display:'inline-flex',alignItems:'stretch',border:'1px solid rgba(128,128,128,.45)',borderRadius:8,overflow:'hidden',...(sel(x.name,x.l,x.w,x.h)?{borderColor:'#178A5E',background:'rgba(23,138,94,.25)'}:{})}}><button type="button" style={{...C.btn,border:'none',borderRadius:0,fontSize:12,padding:'6px 10px'}} onClick={()=>pick(x.name,x.l,x.w,x.h)}>{x.name} <span style={{opacity:.7}}>({x.l}×{x.w}{d3?'×'+x.h:''})</span></button><button type="button" data-testid="lp-psize-del" title="Usuń zapamiętany rozmiar" style={{...C.btn,border:'none',borderLeft:'1px solid rgba(128,128,128,.3)',borderRadius:0,fontSize:12,padding:'6px 9px',color:'#E5484D'}} onClick={()=>{if(confirm('Usunąć zapamiętany rozmiar „'+x.name+'”?'))onDelSize(i);}}>✕</button></span>)}</div></div>}
+    <div style={{fontSize:12,fontWeight:600,marginBottom:8}}>2. Uzupełnij dane palety</div>
     <LpPalFields d={d} set={x=>{setD(x);setErr('');}} d3={d3} inp={inp}/>
-    {err&&<div style={{fontSize:11,color:'#E5484D',marginTop:4}}>{err}</div>}
-    <div style={{display:'flex',gap:6,marginTop:8,flexWrap:'wrap'}}>
-      <button type="button" data-testid="lp-add" style={{...C.btnP,fontSize:12}} onClick={()=>{if(!valid()){setErr('Uzupełnij wymiary palety ('+(d3?'dł., szer., wys.':'dł., szer.')+').');return;}onAdd(d);setD({...d,desc:'',qty:1});}}><i className="ti ti-plus"/> Dodaj do przestrzeni</button>
-      <button type="button" data-testid="lp-savesize" style={{...C.btn,fontSize:11}} onClick={()=>{if(!valid()){setErr('Najpierw wpisz wymiary, które mam zapamiętać.');return;}const n=prompt('Nazwa zapamiętanego rozmiaru:',d.label&&d.label!=='Własna'?d.label:d.l+'×'+d.w+(d3?'×'+d.h:''));if(!n)return;onSaveSize({name:n,l:+d.l,w:+d.w,h:d3?+d.h:(+d.h||100)});}}><i className="ti ti-device-floppy"/> Zapamiętaj rozmiar</button>
-    </div>
+    {err&&<div style={{fontSize:12,color:'#E5484D',marginTop:8}}>{err}</div>}
+    <button type="button" data-testid="lp-add" style={{...C.btnP,width:'100%',justifyContent:'center',fontSize:14,padding:'10px 12px',marginTop:14}} onClick={()=>{if(!valid()){setErr('Uzupełnij wymiary palety ('+(d3?'długość, szerokość, wysokość':'długość, szerokość')+').');return;}onAdd(d);setD({...d,desc:'',qty:1});}}><i className="ti ti-plus"/> 3. Dodaj do przestrzeni</button>
+    <button type="button" data-testid="lp-savesize" style={{...C.btn,width:'100%',justifyContent:'center',fontSize:12,marginTop:6}} onClick={()=>{if(!valid()){setErr('Najpierw wpisz wymiary, które mam zapamiętać.');return;}const n=prompt('Nazwa zapamiętanego rozmiaru:',d.label&&d.label!=='Własna'?d.label:d.l+'×'+d.w+(d3?'×'+d.h:''));if(!n)return;onSaveSize({name:n,l:+d.l,w:+d.w,h:d3?+d.h:(+d.h||100)});}}><i className="ti ti-device-floppy"/> Zapamiętaj ten rozmiar na przyszłość</button>
   </div>;
 };
 const LpPalRow=({p,d3,color,status,onSave,onDelete,onHover,inp})=>{
@@ -11483,7 +11502,7 @@ const LoadPlanner=()=>{
   const floorPct=res?placed.reduce((s,p)=>s+p.l*p.w,0)/(L*W)*100*(d3?1:1):0;
   const floorOnly=placed.filter(p=>p.z<0.01).reduce((s,p)=>s+p.l*p.w,0)/(L*W)*100;
   return<div data-testid="load-planner">
-    <div style={{display:'grid',gridTemplateColumns:'minmax(310px,430px) 1fr',gap:14,alignItems:'start'}}>
+    <div style={{display:'grid',gridTemplateColumns:'minmax(340px,480px) 1fr',gap:14,alignItems:'start'}}>
       <div>
         <div style={{...C.card,padding:'12px 14px'}}>
           <div style={{display:'flex',gap:6,marginBottom:10}}>
@@ -14134,7 +14153,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r175</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r176</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
