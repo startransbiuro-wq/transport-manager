@@ -11255,7 +11255,7 @@ const LP_SPACES=[['Naczepa 13,6 m',1360,245,270],['Naczepa mega 13,6 m',1360,245
 const LP_PALLETS=[['EUR 120×80',120,80,150],['Przemysłowa 120×120',120,120,150],['Pół palety 80×60',80,60,120],['Paleta 100×120',120,100,150]];
 // Pakowanie 3D metodą punktów ekstremalnych; wiele prób kolejności, wybór najlepszej
 const lpPackOnce=(space,list)=>{
-  const L=space.l,W=space.w,H=space.h,E=0.01;
+  const L=+space.l,W=+space.w,H=+space.h,E=0.01;
   const placed=[],unplaced=[];
   const ov=(a,b)=>a.x<b.x+b.l-E&&b.x<a.x+a.l-E&&a.y<b.y+b.w-E&&b.y<a.y+a.w-E&&a.z<b.z+b.h-E&&b.z<a.z+a.h-E;
   for(const it of list){
@@ -13989,7 +13989,7 @@ function App(){
       <div style={{padding:'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)'}}>
         <div style={{display:'flex',alignItems:'center',gap:8}}>
           <div style={{width:32,height:32,background:'#F5B800',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#101922',fontSize:17}}/></div>
-          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r164</div></div>
+          <div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r165</div></div>
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
