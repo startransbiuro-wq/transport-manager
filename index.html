@@ -11513,13 +11513,11 @@ const LoadPlanner=()=>{
   return<div data-testid="load-planner">
     <div style={{display:'grid',gridTemplateColumns:'minmax(340px,480px) 1fr',gap:14,alignItems:'start'}}>
       <div>
-        <div style={{...C.card,padding:'10px 14px',marginBottom:12}}>
-          <div style={{display:'flex',gap:6,marginBottom:0}}>
+        <LpAcc testid="lp-acc-space" title="Przestrzeń ładunkowa" summary={(space.name&&space.name!=='Własna'?space.name+' · ':'')+Math.round(+space.l||0)+' × '+Math.round(+space.w||0)+(d3?' × '+Math.round(+space.h||0):'')+' cm · '+(d3?'3D':'2D')} open={openSp} onToggle={()=>setOpenSp(!openSp)}>
+          <div style={{display:'flex',gap:6,marginBottom:10}}>
             <button type="button" data-testid="lp-mode-2d" style={{...(d3?C.btn:C.btnP),flex:1,justifyContent:'center',fontSize:12}} onClick={()=>{setMode('2d');setView('top');}}><i className="ti ti-layout-board"/> 2D (tylko podłoga)</button>
             <button type="button" data-testid="lp-mode-3d" style={{...(d3?C.btnP:C.btn),flex:1,justifyContent:'center',fontSize:12}} onClick={()=>setMode('3d')}><i className="ti ti-box"/> 3D (z wysokością)</button>
           </div>
-        </div>
-        <LpAcc testid="lp-acc-space" title="Przestrzeń ładunkowa" summary={(space.name&&space.name!=='Własna'?space.name+' · ':'')+Math.round(+space.l||0)+' × '+Math.round(+space.w||0)+(d3?' × '+Math.round(+space.h||0):'')+' cm'} open={openSp} onToggle={()=>setOpenSp(!openSp)}>
           <select data-testid="lp-preset" style={{...C.inp,marginBottom:6}} value="" onChange={e=>{const x=allSpaces[+e.target.value];if(x)setSpace({name:x.name,l:x.l,w:x.w,h:x.h});}}><option value="">Wybierz szablon…</option>{allSpaces.map((x,i)=><option key={i} value={i}>{x.name} ({x.l}×{x.w}{d3?'×'+x.h:''})</option>)}</select>
           <div style={{display:'grid',gridTemplateColumns:d3?'1fr 1fr 1fr':'1fr 1fr',gap:6}}>
             {[['l','Długość'],['w','Szerokość'],...(d3?[['h','Wysokość']]:[])].map(([k,l])=><div key={k}><label style={C.lbl}>{l}</label><LpNum testid={'lp-sp-'+k} style={inp} value={space[k]} onCommit={v=>setSpace({...space,name:'Własna',[k]:v})}/></div>)}
@@ -14164,7 +14162,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r179</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r180</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
