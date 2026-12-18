@@ -11360,7 +11360,7 @@ const LoadPlanner=()=>{
   const res=useMemo(()=>{
     if(!(+space.l>0&&+space.w>0&&(!d3||+space.h>0)))return null;
     const it=items.filter(okItem).map(i=>d3?i:{...i,h:1,stackable:false});
-    return lpPack(spaceEff,it);
+    return lpPack(spaceEff,it)||{placed:[],unplaced:[],used:0,volPct:0,violations:[],total:0,vio:0};
   },[JSON.stringify(spaceEff),JSON.stringify(items),d3]);
   const invalid=items.filter(i=>!okItem(i));
   const allSpaces=[...LP_SPACES.map(x=>({name:x[0],l:x[1],w:x[2],h:x[3]})),...tpls];
@@ -11441,7 +11441,7 @@ const LoadPlanner=()=>{
         <div style={{...C.card,padding:'12px 14px'}}>
           {!res?<div style={{fontSize:12,opacity:.65}}>Wpisz wymiary przestrzeni i dodaj palety — plan ułoży się automatycznie.</div>:<>
           <div data-testid="lp-summary" data-fit={res.unplaced.length?'no':'yes'} style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',marginBottom:8}}>
-            <span style={{...bdg(res.unplaced.length?'red':'green'),fontSize:12,padding:'3px 10px'}}>{res.unplaced.length?'NIE MIEŚCI SIĘ — brakuje miejsca na '+res.unplaced.length+' z '+res.total:'Wszystko się mieści ('+res.total+' szt.)'}</span>
+            <span style={{...bdg(res.total===0?'blue':res.unplaced.length?'red':'green'),fontSize:12,padding:'3px 10px'}}>{res.total===0?'Pusta przestrzeń — dodaj palety z listy po lewej':res.unplaced.length?'NIE MIEŚCI SIĘ — brakuje miejsca na '+res.unplaced.length+' z '+res.total:'Wszystko się mieści ('+res.total+' szt.)'}</span>
             <span style={{fontSize:11,opacity:.8}}>zajęta długość: <b>{Math.round(res.used)} cm</b> z {Math.round(L)} · wolne: <b>{Math.max(0,Math.round(L-res.used))} cm</b> · {d3?<>objętość: <b>{res.volPct.toFixed(0)}%</b></>:<>podłoga: <b>{floorPct.toFixed(0)}%</b></>}</span>
           </div>
           {res.violations.length>0&&<div data-testid="lp-warn" style={{fontSize:11,color:'#F0A020',marginBottom:6}}><i className="ti ti-alert-triangle"/> Kolejność rozładunku: {res.violations.length} palet(y) blokuje dojście do ładunku z wcześniejszego rozładunku (np. #{res.violations[0].a.n} blokuje #{res.violations[0].b.n}). Zmień numery rozładunku lub układ.</div>}
@@ -14062,7 +14062,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#fff',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r173</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r174</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
