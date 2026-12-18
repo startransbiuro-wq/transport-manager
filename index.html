@@ -11356,6 +11356,13 @@ const LpStep=({value,onChange,min,testid,fi})=>{
     <button type="button" style={b} onClick={()=>bump(1)}>+</button>
   </div>;
 };
+const LpAcc=({title,summary,open,onToggle,testid,children})=><div data-testid={testid} style={{...C.card,padding:0,marginBottom:12,overflow:'hidden'}}>
+  <div data-testid={testid+'-head'} onClick={onToggle} style={{display:'flex',alignItems:'center',gap:8,padding:'11px 14px',cursor:'pointer',userSelect:'none'}}>
+    <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700}}>{title}</div>{summary&&<div style={{fontSize:11,opacity:.75,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{summary}</div>}</div>
+    <i className={'ti '+(open?'ti-chevron-up':'ti-chevron-down')} style={{fontSize:18,opacity:.8}}/>
+  </div>
+  {open&&<div style={{padding:'0 14px 12px'}}>{children}</div>}
+</div>;
 const LpPalFields=({d,set,d3,inp})=>{
   const fi={...inp,padding:'8px 10px',fontSize:14};
   const lb={fontSize:12,fontWeight:600,marginBottom:4,opacity:.9};
@@ -11444,6 +11451,8 @@ const LoadPlanner=()=>{
   const [tpls,setTpls]=useLS('lp.tpls',[]);
   const [view,setView]=useState('top');
   const [hl,setHl]=useState(0);
+  const [openSp,setOpenSp]=useLS('lp.open.space',false);
+  const [openAdd,setOpenAdd]=useLS('lp.open.add',false);
   const d3=mode!=='2d';
   const hv=v=>v===''||v==null?'':+v;
   const addPallets=d=>{const q=Math.max(1,Math.min(200,Math.floor(+d.qty||1)));setItems(p=>{let n=p.reduce((m,x)=>Math.max(m,+x.no||0),0);const add=[];for(let k=0;k<q;k++){n++;add.push({id:lpId(),no:n,label:d.label||'Paleta',l:+d.l,w:+d.w,h:hv(d.h),stackable:d.stackable!==false,rot:d.rot!==false,stop:Math.max(1,Math.floor(+d.stop||1)),desc:d.desc||''});}return[...p,...add];});};
@@ -11504,12 +11513,13 @@ const LoadPlanner=()=>{
   return<div data-testid="load-planner">
     <div style={{display:'grid',gridTemplateColumns:'minmax(340px,480px) 1fr',gap:14,alignItems:'start'}}>
       <div>
-        <div style={{...C.card,padding:'12px 14px'}}>
-          <div style={{display:'flex',gap:6,marginBottom:10}}>
+        <div style={{...C.card,padding:'10px 14px',marginBottom:12}}>
+          <div style={{display:'flex',gap:6,marginBottom:0}}>
             <button type="button" data-testid="lp-mode-2d" style={{...(d3?C.btn:C.btnP),flex:1,justifyContent:'center',fontSize:12}} onClick={()=>{setMode('2d');setView('top');}}><i className="ti ti-layout-board"/> 2D (tylko podłoga)</button>
             <button type="button" data-testid="lp-mode-3d" style={{...(d3?C.btnP:C.btn),flex:1,justifyContent:'center',fontSize:12}} onClick={()=>setMode('3d')}><i className="ti ti-box"/> 3D (z wysokością)</button>
           </div>
-          <div style={C.secT}>Przestrzeń ładunkowa (cm)</div>
+        </div>
+        <LpAcc testid="lp-acc-space" title="Przestrzeń ładunkowa" summary={(space.name&&space.name!=='Własna'?space.name+' · ':'')+Math.round(+space.l||0)+' × '+Math.round(+space.w||0)+(d3?' × '+Math.round(+space.h||0):'')+' cm'} open={openSp} onToggle={()=>setOpenSp(!openSp)}>
           <select data-testid="lp-preset" style={{...C.inp,marginBottom:6}} value="" onChange={e=>{const x=allSpaces[+e.target.value];if(x)setSpace({name:x.name,l:x.l,w:x.w,h:x.h});}}><option value="">Wybierz szablon…</option>{allSpaces.map((x,i)=><option key={i} value={i}>{x.name} ({x.l}×{x.w}{d3?'×'+x.h:''})</option>)}</select>
           <div style={{display:'grid',gridTemplateColumns:d3?'1fr 1fr 1fr':'1fr 1fr',gap:6}}>
             {[['l','Długość'],['w','Szerokość'],...(d3?[['h','Wysokość']]:[])].map(([k,l])=><div key={k}><label style={C.lbl}>{l}</label><LpNum testid={'lp-sp-'+k} style={inp} value={space[k]} onCommit={v=>setSpace({...space,name:'Własna',[k]:v})}/></div>)}
@@ -11518,12 +11528,13 @@ const LoadPlanner=()=>{
             <button type="button" data-testid="lp-save-tpl" style={{...C.btn,fontSize:11}} onClick={()=>{const n=prompt('Nazwa szablonu:',space.name&&space.name!=='Własna'?space.name:'');if(!n)return;setTpls(p=>[...p.filter(x=>x.name!==n),{name:n,l:+space.l,w:+space.w,h:+space.h||270}]);}}><i className="ti ti-device-floppy"/> Zapisz jako szablon</button>
             {tpls.length>0&&<select style={{...C.inp,width:'auto',fontSize:11,padding:'2px 6px'}} value="" onChange={e=>{if(e.target.value!==''&&confirm('Usunąć szablon „'+tpls[+e.target.value].name+'”?'))setTpls(p=>p.filter((_,i)=>i!==+e.target.value));}}><option value="">Usuń szablon…</option>{tpls.map((x,i)=><option key={i} value={i}>{x.name}</option>)}</select>}
           </div>
-        </div>
-        <div style={{...C.card,padding:'12px 14px',marginTop:12}}>
-          <div style={C.secT}>Dodaj paletę</div>
+        </LpAcc>
+        <LpAcc testid="lp-acc-add" title="Dodaj paletę" summary={openAdd?'':'kliknij, aby wybrać rozmiar i dodać palety do przestrzeni'} open={openAdd} onToggle={()=>setOpenAdd(!openAdd)}>
           <LpAddForm d3={d3} psizes={psizes} inp={inp} onAdd={addPallets} onSaveSize={s=>setPsizes(p=>[...p.filter(x=>x.name!==s.name),s])} onDelSize={k=>setPsizes(p=>p.filter((_,i)=>i!==k))}/>
+        </LpAcc>
+        <div style={{...C.card,padding:'12px 14px'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:6,flexWrap:'wrap'}}><div style={C.secT}>Palety w przestrzeni ({items.length})</div>{items.length>0&&<div style={{display:'flex',gap:5}}><button type="button" data-testid="lp-renum" style={{...C.btn,fontSize:10,padding:'2px 8px'}} title="Nadaj numery od 1 według kolejności na liście" onClick={()=>setItems(p=>p.map((x,i)=>({...x,no:i+1})))}>Przenumeruj</button><button type="button" data-testid="lp-clear" style={{...C.btn,fontSize:10,padding:'2px 8px',color:'#E5484D'}} onClick={()=>{if(confirm('Usunąć wszystkie palety z przestrzeni?'))setItems([]);}}><i className="ti ti-trash"/> Wyczyść wszystko</button></div>}</div>
-          {items.length===0&&<div style={{fontSize:11,opacity:.6,margin:'4px 0'}}>Brak palet. Wybierz rozmiar powyżej i kliknij „Dodaj do przestrzeni”.</div>}
+          {items.length===0&&<div style={{fontSize:11,opacity:.6,margin:'4px 0'}}>Brak palet. Rozwiń „Dodaj paletę” powyżej, wybierz rozmiar i kliknij „Dodaj do przestrzeni”.</div>}
           {items.map(p=><LpPalRow key={p.id} p={p} d3={d3} inp={inp} color={col(Math.floor(+p.stop)||1)} status={okItem(p)?(stOf[p.id]||'ok'):'invalid'} onHover={setHl} onSave={d=>savePallet(p.id,d)} onDelete={()=>setItems(a=>a.filter(x=>x.id!==p.id))}/>)}
           <div style={{fontSize:10,opacity:.6,marginTop:4}}>Numer palety jest stały i taki sam na planie. „Rozładunek nr”: 1 = pierwszy (bliżej drzwi), wyższy numer wchodzi głębiej.</div>
         </div>
@@ -11532,7 +11543,7 @@ const LoadPlanner=()=>{
         <div style={{...C.card,padding:'12px 14px'}}>
           {!res?<div style={{fontSize:12,opacity:.65}}>Wpisz wymiary przestrzeni i dodaj palety — plan ułoży się automatycznie.</div>:<>
           <div data-testid="lp-summary" data-fit={res.unplaced.length?'no':'yes'} style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',marginBottom:8}}>
-            <span style={{...bdg(res.total===0?'blue':res.unplaced.length?'red':'green'),fontSize:12,padding:'3px 10px'}}>{res.total===0?'Pusta przestrzeń — dodaj palety z listy po lewej':res.unplaced.length?'NIE MIEŚCI SIĘ — brakuje miejsca na '+res.unplaced.length+' z '+res.total:'Wszystko się mieści ('+res.total+' szt.)'}</span>
+            <span style={{...bdg(res.total===0?'blue':res.unplaced.length?'red':'green'),fontSize:12,padding:'3px 10px'}}>{res.total===0?'Pusta przestrzeń — dodaj palety (panel po lewej)':res.unplaced.length?'NIE MIEŚCI SIĘ — brakuje miejsca na '+res.unplaced.length+' z '+res.total:'Wszystko się mieści ('+res.total+' szt.)'}</span>
             <span style={{fontSize:11,opacity:.8}}>zajęta długość: <b>{Math.round(res.used)} cm</b> z {Math.round(L)} · wolne: <b>{Math.max(0,Math.round(L-res.used))} cm</b> · {d3?<>objętość: <b>{res.volPct.toFixed(0)}%</b></>:<>podłoga: <b>{floorPct.toFixed(0)}%</b></>}</span>
           </div>
           {res.violations.length>0&&<div data-testid="lp-warn" style={{fontSize:11,color:'#F0A020',marginBottom:6}}><i className="ti ti-alert-triangle"/> Kolejność rozładunku: {res.violations.length} palet(y) blokuje dojście do ładunku z wcześniejszego rozładunku (np. #{res.violations[0].a.n} blokuje #{res.violations[0].b.n}). Zmień numery rozładunku lub układ.</div>}
@@ -14153,7 +14164,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r176</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-18-r177</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
