@@ -4328,7 +4328,7 @@ const exportTripChecklist=async(trip,kind)=>{
   finally{host.remove();}
 };
 const DEFAULT_TECH_ITEMS=['Klocki hamulcowe','Opony (zużycie)','Olej silnikowy','Płyn chłodniczy','Płyn hamulcowy','Pasy/liny','Oświetlenie','Wycieraczki','Akumulator','Sprzęgło'];
-const Repairs=({db,initialFilter,onFilterApplied,limited,meName})=>{
+const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
   const canEd=r=>!limited||(!!r.added_by_sped&&r.added_by_sped===meName); // spedytor: tylko własne naprawy
   const [repairs,setRepairs]=db.repairs;
   const [vehicles,setVehicles]=db.vehicles;
@@ -4420,7 +4420,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName})=>{
   const usedV=[...new Set(repairs.map(r=>r.vehicle_reg).filter(Boolean))].sort();
   const usedT=[...new Set(repairs.map(r=>r.repair_type).filter(Boolean))].sort();
   return(<div>
-    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><h1 style={{fontSize:18,fontWeight:500,margin:0}}>Rejestr napraw</h1><button style={C.btnP} onClick={()=>{setForm({date:today(),status:'nowa'});setManualType(false);setModal(true)}}><i className="ti ti-plus"/> Dodaj</button></div>
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><div style={{display:'flex',alignItems:'center',gap:10}}>{limited&&onBack&&<button data-testid="rep-back" style={C.btn} onClick={onBack}><i className="ti ti-arrow-left"/> Pojazdy</button>}<h1 style={{fontSize:18,fontWeight:500,margin:0}}>Rejestr napraw</h1></div><button style={C.btnP} onClick={()=>{setForm({date:today(),status:'nowa'});setManualType(false);setModal(true)}}><i className="ti ti-plus"/> Dodaj</button></div>
     <div style={{...C.card,marginBottom:10,padding:'10px 14px'}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}><span style={{fontSize:10,fontWeight:500,color:'#888',textTransform:'uppercase',letterSpacing:'0.05em'}}><i className="ti ti-filter" style={{marginRight:4}}/>Filtry</span>{anyF&&<button style={{...C.btn,fontSize:10,padding:'1px 7px',color:'#A32D2D'}} onClick={()=>{setFV('');setFT('');setFS('');setFDF('');setFDT('')}}><i className="ti ti-x"/> Wyczyść</button>}</div>
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr 1fr 1fr',gap:7}}>
@@ -14505,7 +14505,7 @@ function App({linkUser}){
   const allowedModules0=isAdmin?MODS.map(m=>m.id):(profile.modules||['dashboard','orders','trips']);
   const isSpedAcc=!isAdmin&&(profile.modules||[]).includes('kadry')&&(profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator');
   const allowedModules=isSpedAcc&&!allowedModules0.includes('repairs')?[...allowedModules0,'repairs']:allowedModules0; // konta spedytora zawsze mają Naprawy
-  const visibleMods=MODS.filter(m=>allowedModules.includes(m.id)&&!(isSpedAcc&&m.id==='kadry')); // spedytor: bez zakładki Kadry (dane kierowców w Pojazdach)
+  const visibleMods=MODS.filter(m=>allowedModules.includes(m.id)&&!(isSpedAcc&&(m.id==='kadry'||m.id==='repairs'))); // spedytor: bez zakładki Kadry (dane kierowców w Pojazdach)
 
   useEffect(()=>{
     if(currentUser&&!visibleMods.find(m=>m.id===active)&&visibleMods.length>0){
@@ -14557,7 +14557,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r227</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r228</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14628,7 +14628,7 @@ function App({linkUser}){
         {active==='dashboard'&&<Dashboard db={effectiveDb}/>}
         {active==='kadry'&&!spedLimited&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} meName={profile.full_name||''} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
         {active==='vehicles'&&<Vehicles limited={spedLimited} meName={profile.full_name||''} db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
-        {active==='repairs'&&<Repairs limited={spedLimited} meName={profile.full_name||''} db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
+        {active==='repairs'&&<Repairs limited={spedLimited} onBack={()=>setActive('vehicles')} meName={profile.full_name||''} db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
         {active==='orders'&&<Orders limited={spedLimited} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
         {active==='invoices'&&<Invoices db={effectiveDb} pendingInvoice={pendingInvoice} onClearPending={()=>setPendingInvoice(null)} openPreviewId={invoicePreviewTarget} onPreviewOpened={()=>setInvoicePreviewTarget(null)} onInvoiceSavedFromOrder={()=>setActive('orders')} editId={invoiceEditTarget} onEditOpened={()=>setInvoiceEditTarget(null)} printInvoiceIds={invoicePrintIds} onPrintTriggered={()=>setInvoicePrintIds(null)}/>}
