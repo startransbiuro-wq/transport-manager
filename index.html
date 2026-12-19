@@ -4456,7 +4456,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName})=>{
         <div><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:2}}><label style={C.lbl}>Typ naprawy</label><button style={{...C.btn,padding:'1px 6px',fontSize:10}} onClick={()=>{setManualType(p=>!p);if(manualType)setForm(p=>({...p,repair_type:''}))}}>{manualType?'← Lista':'Wpisz ręcznie'}</button></div>
           {manualType?<input style={C.inp} value={form.repair_type||''} onChange={e=>setForm(p=>({...p,repair_type:e.target.value}))} placeholder="Wpisz typ..."/>:<select style={C.inp} value={form.repair_type||''} onChange={e=>setForm(p=>({...p,repair_type:e.target.value}))}><option value="">Wybierz...</option>{repairTypes.map(t=><option key={t}>{t}</option>)}</select>}
         </div>
-        <div><label style={C.lbl}>Status</label><select style={C.inp} value={form.status||'nowa'} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="zaplanowana">Zaplanowana</option><option value="nowa">Nowa</option><option value="w toku">W toku</option><option value="zakończona">Zakończona</option></select></div>
+        {limited?<div><label style={C.lbl}>Status</label><div data-testid="rep-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>{[['nowa','Do zrobienia','ti-tool'],['zakończona','Zrobiona','ti-circle-check']].map(([v,l,ic])=>{const on=(v==='zakończona')?(form.status==='zakończona'):(form.status!=='zakończona');return<button key={v} type="button" data-testid={'rep-st-'+v} onClick={()=>setForm(p=>({...p,status:v}))} style={{...C.btn,justifyContent:'center',padding:'9px 10px',fontSize:13,fontWeight:on?700:400,border:on?'2px solid '+(v==='zakończona'?'#3FB27F':'#F0A020'):'1px solid rgba(128,128,128,.4)',background:on?(v==='zakończona'?'rgba(63,178,127,.18)':'rgba(240,160,32,.18)'):undefined}}><i className={'ti '+ic}/> {l}</button>;})}</div></div>:<div><label style={C.lbl}>Status</label><select style={C.inp} value={form.status||'nowa'} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="zaplanowana">Zaplanowana</option><option value="nowa">Nowa</option><option value="w toku">W toku</option><option value="zakończona">Zakończona</option></select></div>}
         {F('workshop','Warsztat')}
         <div><label style={C.lbl}>Przebieg (km)</label><input style={C.inp} type="number" value={form.mileage||''} onChange={e=>setForm(p=>({...p,mileage:e.target.value.replace(/\s/g,'')}))}/></div>
         <div><label style={C.lbl}>Koszt netto (zł)</label><input style={C.inp} type="number" step="0.01" value={form.cost_net||''} onChange={e=>{
@@ -4555,7 +4555,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName})=>{
         </div>
         {form.invoice_img&&<img src={form.invoice_img} style={{width:'100%',borderRadius:7,border:'0.5px solid rgba(0,0,0,0.1)'}}/>}
       </div>
-      <div style={{marginTop:12,borderTop:'0.5px solid rgba(0,0,0,0.08)',paddingTop:12}}>
+      {!limited&&<div style={{marginTop:12,borderTop:'0.5px solid rgba(0,0,0,0.08)',paddingTop:12}}>
         <div style={C.secT}>Zarządzaj typami naprawy</div>
         <div style={{display:'flex',gap:6,marginBottom:8}}><input style={{...C.inp,flex:1}} placeholder="Nowy typ..." value={newType} onChange={e=>setNewType(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addRT()}/><button style={C.btnP} onClick={addRT}><i className="ti ti-plus"/></button></div>
         <div style={{display:'flex',flexWrap:'wrap',gap:5}}>{repairTypes.map(t=><div key={t} style={{display:'flex',alignItems:'center',gap:3,background:'#F2F4F7',borderRadius:20,padding:'2px 10px 2px 11px',fontSize:11}}><span>{t}</span><button style={{background:'none',border:'none',cursor:'pointer',color:'#888',fontSize:13,lineHeight:1,padding:'0 1px'}} onClick={()=>remRT(t)}>×</button></div>)}</div>
@@ -4563,7 +4563,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName})=>{
           <button style={{...C.btn,fontSize:11}} onClick={syncTypesToCloud}><i className="ti ti-cloud-upload"/> Wyślij listę do portalu mechanika</button>
           <span style={{fontSize:11,color:'#888'}}>{typesSyncMsg}</span>
         </div>
-      </div>
+      </div>}
       <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:12,position:'sticky',bottom:0,background:'#fff',paddingTop:10,paddingBottom:6,borderTop:'0.5px solid rgba(0,0,0,0.08)'}}><button style={C.btn} onClick={()=>setModal(false)}>Anuluj</button><button style={C.btnP} onClick={save}>Zapisz</button></div>
     </Modal>}
   </div>);
@@ -14540,7 +14540,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r220</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r221</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
