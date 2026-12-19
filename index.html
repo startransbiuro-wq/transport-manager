@@ -3922,10 +3922,10 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
             })}
           </div>
           {(()=>{const st=gpsStatus(v.registration);if(!st)return gpsUrl?<div data-testid="veh-gps" style={{fontSize:10,opacity:.5,marginTop:6}}>brak danych GPS</div>:null;
-            return<div data-testid="veh-gps" data-k={st.k} title="Kliknij, aby zobaczyć auto na mapie GPS" onClick={e=>{e.stopPropagation();onGoToGps&&onGoToGps(v.registration);}} style={{cursor:onGoToGps?'pointer':'default',marginTop:10,paddingTop:8,borderTop:'0.5px solid rgba(128,128,128,.25)'}}>
-              <span style={{...bdg(st.color),fontSize:10,padding:'2px 8px'}}><i className={'ti '+st.icon} style={{marginRight:4}}/>{st.text}</span>
-              {st.loc&&<div style={{fontSize:9,opacity:.55,marginTop:3,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}} title={st.loc}><i className="ti ti-map-pin" style={{fontSize:10}}/> {st.loc}</div>}
-              {atBase(st.loc)&&<div style={{marginTop:4}}><BaseTag loc={st.loc}/></div>}
+            return<div data-testid="veh-gps" data-k={st.k} title="Kliknij, aby zobaczyć auto na mapie GPS" onClick={e=>{e.stopPropagation();onGoToGps&&onGoToGps(v.registration);}} style={{cursor:onGoToGps?'pointer':'default',marginTop:10,padding:'12px 10px',minHeight:96,borderRadius:10,border:'0.5px solid rgba(128,128,128,.3)',background:'rgba(128,128,128,.08)',display:'flex',flexDirection:'column',justifyContent:'center',gap:7}}>
+              <div><span style={{...bdg(st.color),fontSize:11,padding:'3px 10px'}}><i className={'ti '+st.icon} style={{marginRight:4}}/>{st.text}</span></div>
+              {st.loc&&<div style={{fontSize:11,opacity:.8,lineHeight:1.4}} title={st.loc}><i className="ti ti-map-pin" style={{fontSize:12}}/> {st.loc}</div>}
+              {atBase(st.loc)&&<div><BaseTag loc={st.loc}/></div>}
             </div>;})()}
         </div>;
       })}
@@ -14589,7 +14589,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r231</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r232</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
