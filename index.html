@@ -4242,6 +4242,7 @@ const tripDriverFuel=(trip,fuelRecords)=>{
   });
   return out;
 };
+const spedTag=x=>x&&x.added_by_sped?<span data-testid="rep-sped-tag" title={'Dodane przez spedytora: '+x.added_by_sped} style={{display:'inline-flex',alignItems:'center',gap:3,background:'#E6EEFA',color:'#185FA5',border:'1px solid #A9C4EC',borderRadius:10,padding:'1px 7px',fontSize:9,fontWeight:700,whiteSpace:'nowrap',marginLeft:5}}><i className="ti ti-headset" style={{fontSize:10}}/>Dodane przez spedytora: {x.added_by_sped}</span>:null;
 const mechTag=x=>{
   if(!x)return null;
   const created=x.added_by_mechanic||x.created_by_mechanic;
@@ -4310,7 +4311,8 @@ const exportTripChecklist=async(trip,kind)=>{
   finally{host.remove();}
 };
 const DEFAULT_TECH_ITEMS=['Klocki hamulcowe','Opony (zużycie)','Olej silnikowy','Płyn chłodniczy','Płyn hamulcowy','Pasy/liny','Oświetlenie','Wycieraczki','Akumulator','Sprzęgło'];
-const Repairs=({db,initialFilter,onFilterApplied})=>{
+const Repairs=({db,initialFilter,onFilterApplied,limited,meName})=>{
+  const canEd=r=>!limited||(!!r.added_by_sped&&r.added_by_sped===meName); // spedytor: tylko własne naprawy
   const [repairs,setRepairs]=db.repairs;
   const [vehicles,setVehicles]=db.vehicles;
   const [modal,setModal]=useState(false);
@@ -4369,7 +4371,7 @@ const Repairs=({db,initialFilter,onFilterApplied})=>{
   const [newType,setNewType]=useState('');
   const [manualType,setManualType]=useState(false);
   const [invLoading,setInvLoading]=useState(false);
-  const save=()=>{if(form.id)setRepairs(p=>p.map(x=>x.id===form.id?{...x,...form}:x));else setRepairs(p=>[...p,{...form,id:gid(),created_at:today()}]);setModal(false)};
+  const save=()=>{if(form.id)setRepairs(p=>p.map(x=>x.id===form.id?{...x,...form}:x));else setRepairs(p=>[...p,{...form,id:gid(),created_at:today(),...(limited?{added_by_sped:meName||'Spedytor'}:{})}]);setModal(false)};
   const hInv=async e=>{const file=e.target.files[0];if(!file)return;setInvLoading(true);
     try{
       let dataUrl,fileType;
@@ -4413,26 +4415,26 @@ const Repairs=({db,initialFilter,onFilterApplied})=>{
       </div>
       {anyF&&<div style={{marginTop:6,fontSize:10,color:'#888'}}>Wyniki: <strong style={{color:'#0F1A24'}}>{filtered.length}</strong> z {repairs.length}</div>}
     </div>
-    <div style={{display:'flex',justifyContent:'flex-end',marginBottom:8,gap:8}}>
+    {!limited&&<div style={{display:'flex',justifyContent:'flex-end',marginBottom:8,gap:8}}>
       <div style={{...C.stat,fontSize:12,whiteSpace:'nowrap'}}><span style={{color:'#888'}}>Suma netto: </span><strong>{totalNet.toFixed(2)} zł</strong></div>
       <div style={{...C.stat,fontSize:12,whiteSpace:'nowrap'}}><span style={{color:'#888'}}>Suma brutto: </span><strong>{total.toFixed(2)} zł</strong></div>
-    </div>
+    </div>}
     <div style={C.card}><table style={{width:'100%',borderCollapse:'collapse'}}>
       <thead><tr>{['Data','Pojazd','Opis','Typ','Warsztat','Przebieg','Netto','Brutto','Status','Faktura',''].map(h=><th key={h} style={C.th}>{h}</th>)}</tr></thead>
       <tbody>{(()=>{
       const rowEl=(r,o={})=>(<tr key={(o.old?'h-':'')+r.id} data-testid={o.old?'rep-row-old':'rep-row'} style={o.old?{background:'rgba(128,128,128,.08)',opacity:.85}:undefined}>
         <td style={{...C.td,whiteSpace:'nowrap',...(o.old?{paddingLeft:26}:{})}}>{o.g&&o.g.older.length>0&&<button data-testid="rep-hist-toggle" title={openGrp[o.g.key]?'Ukryj historię':'Pokaż historię (starsze naprawy tego typu)'} style={{...C.btn,padding:'1px 5px',fontSize:10,marginRight:6}} onClick={()=>setOpenGrp(p=>({...p,[o.g.key]:!p[o.g.key]}))}><i className={'ti ti-chevron-'+(openGrp[o.g.key]?'up':'down')}/> +{o.g.older.length}</button>}{o.old&&<i className="ti ti-corner-down-right" style={{marginRight:4,opacity:.5}}/>}{r.date}</td><td style={C.td}><strong style={{fontWeight:500}}>{r.vehicle_reg}</strong></td>
         <td style={{...C.td,maxWidth:120}}><div style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.description}</div></td>
-        <td style={C.td}>{r.repair_type}{mechTag(r)}</td><td style={C.td}>{r.workshop}</td>
+        <td style={C.td}>{r.repair_type}{mechTag(r)}{spedTag(r)}</td><td style={C.td}>{r.workshop}</td>
         <td style={{...C.td,whiteSpace:'nowrap'}}>{r.mileage?parseInt(r.mileage).toLocaleString()+' km':'–'}</td>
         <td style={C.td}>{r.cost_net?`${parseFloat(r.cost_net).toFixed(2)} zł`:'–'}</td>
         <td style={C.td}>{r.cost?`${parseFloat(r.cost).toFixed(2)} zł`:'–'}</td>
         <td style={C.td}><span style={bdg(sc(r.status))}>{r.status||'nowa'}</span></td>
-        <td style={C.td}>{r.invoice_img?<span style={{...bdg('blue'),cursor:'pointer'}} onClick={()=>{setForm(r);setManualType(!repairTypes.includes(r.repair_type)&&!!r.repair_type);setModal(true)}}><i className="ti ti-receipt" style={{marginRight:2}}/>Faktura</span>:<span style={{color:'#aaa',fontSize:10}}>–</span>}</td>
-        <td style={C.td}><button style={{...C.btn,padding:'2px 5px'}} onClick={()=>{setForm(r);setManualType(!repairTypes.includes(r.repair_type)&&!!r.repair_type);setModal(true)}}><i className="ti ti-edit"/></button><button style={{...C.btn,padding:'2px 5px',marginLeft:3}} onClick={()=>{
+        <td style={C.td}>{r.invoice_img?<span style={{...bdg('blue'),cursor:canEd(r)?'pointer':'default'}} onClick={()=>{if(!canEd(r))return;setForm(r);setManualType(!repairTypes.includes(r.repair_type)&&!!r.repair_type);setModal(true)}}><i className="ti ti-receipt" style={{marginRight:2}}/>Faktura</span>:<span style={{color:'#aaa',fontSize:10}}>–</span>}</td>
+        <td style={C.td}>{canEd(r)?<><button data-testid="rep-edit" style={{...C.btn,padding:'2px 5px'}} onClick={()=>{setForm(r);setManualType(!repairTypes.includes(r.repair_type)&&!!r.repair_type);setModal(true)}}><i className="ti ti-edit"/></button><button data-testid="rep-del" style={{...C.btn,padding:'2px 5px',marginLeft:3}} onClick={()=>{
           if(r.service_col&&r.vehicle_reg){setVehicles(p=>p.map(v=>{if(v.registration!==r.vehicle_reg)return v;const sh={...v.service_history};delete sh[String(r.service_col)];return{...v,service_history:sh};}));}
           setRepairs(p=>p.filter(x=>x.id!==r.id));
-        }}><i className="ti ti-trash"/></button></td>
+        }}><i className="ti ti-trash"/></button></>:null}</td>
       </tr>);
       // Ta sama naprawa (pojazd + typ) powtarza się → pokazujemy najświeższą, starsze są w historii pod strzałką
       const groups=[];const idx={};
@@ -4447,7 +4449,7 @@ const Repairs=({db,initialFilter,onFilterApplied})=>{
     })()}</tbody>
     </table>{filtered.length===0&&<div style={{textAlign:'center',padding:20,color:'#888',fontSize:11}}>Brak wyników</div>}</div>
     {modal&&<Modal title={form.id?'Edytuj naprawę':'Dodaj naprawę'} onClose={()=>setModal(false)} wide>
-      {mechTag(form)&&<div style={{marginBottom:8}}>{mechTag(form)}</div>}
+      {mechTag(form)&&<div style={{marginBottom:8}}>{mechTag(form)}</div>}{spedTag(form)&&<div style={{marginBottom:8}}>{spedTag(form)}</div>}
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
         <div><label style={C.lbl}>Pojazd</label><select style={C.inp} value={form.vehicle_reg||''} onChange={e=>setForm(p=>({...p,vehicle_reg:e.target.value}))}><option value="">Wybierz...</option>{vehicles.map(v=><option key={v.id}>{v.registration}</option>)}</select></div>
         {F('date','Data','date')}
@@ -13481,7 +13483,7 @@ const ALL_MODULES=[
   {id:'finanse',label:'Finanse'},{id:'trips',label:'Wyjazdy'},{id:'tachografy',label:'Tachografy'},{id:'komunikator',label:'Komunikator'},{id:'dispatch',label:'Plan tras'},{id:'gps',label:'GPS'},{id:'planning',label:'Planowanie'},
   {id:'fines',label:'Mandaty'},{id:'paczkomaty',label:'Paczkomaty'},{id:'settings',label:'Ustawienia'},
 ];
-const SPEDYTOR_MODULES=['vehicles','gps','kadry','orders']; // spedytor: tylko pojazdy, GPS i Kadry (Kadry bez wchodzenia w dokumenty kierowcy)
+const SPEDYTOR_MODULES=['vehicles','gps','kadry','orders','repairs']; // spedytor: tylko pojazdy, GPS i Kadry (Kadry bez wchodzenia w dokumenty kierowcy)
 
 const UserManagement=({currentUser})=>{
   const [users,setUsers]=useState([]);
@@ -14483,8 +14485,9 @@ function App({linkUser}){
   useEffect(()=>{if(currentUser)tmEnsure(MOD_TABLES[active]||[]);},[active,currentUser]);
   const profile=currentUser?.profile||{role:'admin',modules:MODS.map(m=>m.id)};
   const isAdmin=!currentUser||!currentUser.profile||profile.role==='admin';
-  const allowedModules=isAdmin?MODS.map(m=>m.id):(profile.modules||['dashboard','orders','trips']);
+  const allowedModules0=isAdmin?MODS.map(m=>m.id):(profile.modules||['dashboard','orders','trips']);
   const isSpedAcc=!isAdmin&&(profile.modules||[]).includes('kadry')&&(profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator');
+  const allowedModules=isSpedAcc&&!allowedModules0.includes('repairs')?[...allowedModules0,'repairs']:allowedModules0; // konta spedytora zawsze mają Naprawy
   const visibleMods=MODS.filter(m=>allowedModules.includes(m.id)&&!(isSpedAcc&&m.id==='kadry')); // spedytor: bez zakładki Kadry (dane kierowców w Pojazdach)
 
   useEffect(()=>{
@@ -14537,7 +14540,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r219</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r220</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14608,7 +14611,7 @@ function App({linkUser}){
         {active==='dashboard'&&<Dashboard db={effectiveDb}/>}
         {active==='kadry'&&!spedLimited&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} meName={profile.full_name||''} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
         {active==='vehicles'&&<Vehicles limited={spedLimited} meName={profile.full_name||''} db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
-        {active==='repairs'&&<Repairs db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
+        {active==='repairs'&&<Repairs limited={spedLimited} meName={profile.full_name||''} db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
         {active==='orders'&&<Orders limited={spedLimited} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
         {active==='invoices'&&<Invoices db={effectiveDb} pendingInvoice={pendingInvoice} onClearPending={()=>setPendingInvoice(null)} openPreviewId={invoicePreviewTarget} onPreviewOpened={()=>setInvoicePreviewTarget(null)} onInvoiceSavedFromOrder={()=>setActive('orders')} editId={invoiceEditTarget} onEditOpened={()=>setInvoiceEditTarget(null)} printInvoiceIds={invoicePrintIds} onPrintTriggered={()=>setInvoicePrintIds(null)}/>}
@@ -15420,7 +15423,7 @@ const DispatcherShell=({token})=>{
   const wrap=child=><div data-testid="disp-shell" style={{position:'fixed',inset:0,display:'flex',flexDirection:'column',background:'var(--bg)',color:'var(--tx,#fff)'}}>{child}</div>;
   if(st==='loading')return wrap(<div style={{margin:'auto',fontSize:13,opacity:.7}}>Ładowanie…</div>);
   if(st==='bad'||st==='err')return wrap(<div style={{margin:'auto',textAlign:'center',padding:24,maxWidth:340}}><i className="ti ti-link-off" style={{fontSize:34,opacity:.6}}/><div style={{fontSize:15,fontWeight:600,margin:'10px 0 6px'}}>{st==='bad'?'Link jest nieaktywny':'Brak połączenia'}</div><div style={{fontSize:12,opacity:.75,marginBottom:12}}>{st==='bad'?(why||'Poproś administratora o nowy link (Kadry → Twoja karta).'):'Sprawdź internet i spróbuj ponownie.'}</div><button style={C.btn} onClick={load}>Spróbuj ponownie</button></div>);
-  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry','orders'],full_name:name,email:''}}}/>;
+  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry','orders','repairs'],full_name:name,email:''}}}/>;
   if(DISP_LINK_TEST)return wrap(<div data-testid="disp-test" style={{margin:'auto',fontSize:22,fontWeight:600}}>test linka</div>);
   return wrap(<>
     <div style={{display:'flex',alignItems:'center',gap:8,padding:'max(8px,env(safe-area-inset-top)) 12px 8px',borderBottom:'0.5px solid rgba(128,128,128,.3)'}}>
