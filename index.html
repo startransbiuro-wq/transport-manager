@@ -3692,6 +3692,8 @@ const fmtKm=n=>Number(n).toLocaleString('pl-PL').replace(/ /g,' ');
 const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
   const [vehicles,setVehicles]=db.vehicles;
   const [drvOpen,setDrvOpen]=useState(null);const [noTripOpen,setNoTripOpen]=useState(false);
+  const [regView,setRegView]=useState(null);const [todoView,setTodoView]=useState(null);
+  const isTodoRep=r=>!r.deleted&&r.status!=='zakończona'&&r.status!=='anulowana';
   const [vSettings]=db.settings;
   const gpsUrl=((vSettings&&vSettings.gps_url)||'').trim();
   const gpsMap=useGpsMileage(gpsUrl);
@@ -3801,7 +3803,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
   const F=(k,l,t='text')=><div><label style={C.lbl}>{l}</label><input style={C.inp} type={t} value={form[k]||''} onChange={e=>setForm(p=>({...p,[k]:e.target.value}))}/></div>;
   const FI=(k,l,t='text')=><div><label style={C.lbl}>{l}</label><input style={C.inp} type={t} value={insForm[k]||''} onChange={e=>setInsForm(p=>({...p,[k]:e.target.value}))}/></div>;
   const iS=exp=>{const d=daysUntil(exp);if(d===null)return null;if(d<0)return{l:'Wygasłe',c:'red'};if(d<=7)return{l:`${d}d`,c:'red'};if(d<=30)return{l:`${d}d`,c:'amber'};return{l:'OK',c:'green'}};
-  const tL=t=>t==='oc'?'OC':t==='ac'?'AC':t==='oc_ac'?'OC/AC':'Przegląd';
+  const tL=t=>t==='oc'?'OC':t==='ac'?'AC':t==='oc_ac'?'OC/AC':'Przegląd techniczny';
   const getI=reg=>insurance.filter(i=>i.vehicle_reg===reg);
   const [histOpen,setHistOpen]=useState({});
   const hInsFile=async e=>{
@@ -3845,6 +3847,15 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
   };
   return(<div>
     {!selId&&<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><h1 style={{fontSize:18,fontWeight:500,margin:0}}>Pojazdy</h1>{limited?<button data-testid="veh-notrip" style={C.btn} onClick={()=>setNoTripOpen(true)}><i className="ti ti-user-question"/> Kierowcy bez wyjazdu ({noTripDrivers.length})</button>:<button data-testid="veh-add" style={C.btnP} onClick={()=>{setForm({});setModal('add')}}><i className="ti ti-plus"/> Dodaj pojazd</button>}</div>}
+    {regView&&(()=>{const vv=vehicles.find(x=>x.id===regView);return vv?<Modal fit wide title={'Dowód rejestracyjny — '+vv.registration} onClose={()=>setRegView(null)}>
+      <div data-testid="regdoc-modal">{(vv.reg_docs||[]).map(d=><FileCard key={d.id} url={d.url||d.data} name={d.name}/>)}</div>
+      <div style={{display:'flex',justifyContent:'flex-end',marginTop:12}}><button type="button" style={C.btnP} onClick={()=>setRegView(null)}>Zamknij</button></div>
+    </Modal>:null;})()}
+    {todoView&&(()=>{const l=repairs.filter(r=>r.vehicle_reg===todoView&&isTodoRep(r)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));return<Modal fit title={'Do zrobienia — '+todoView} onClose={()=>setTodoView(null)}>
+      <div data-testid="todo-modal" style={{display:'flex',flexDirection:'column',gap:6}}>{l.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak napraw do zrobienia.</div>}
+        {l.map(r=><div key={r.id} data-testid="todo-item" style={{padding:'7px 10px',borderRadius:8,background:'rgba(128,128,128,.12)',fontSize:12}}><b style={{fontWeight:600}}>{r.repair_type||'Naprawa'}</b><span style={{opacity:.6}}> · {r.date||'?'}{r.workshop?' · '+r.workshop:''}</span>{r.description&&<div style={{opacity:.85,marginTop:2}}>{r.description}</div>}</div>)}</div>
+      <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:12}}>{onGoToRepairs&&<button type="button" style={C.btn} onClick={()=>{const r0=todoView;setTodoView(null);onGoToRepairs(r0);}}>Rejestr napraw</button>}<button type="button" style={C.btnP} onClick={()=>setTodoView(null)}>Zamknij</button></div>
+    </Modal>;})()}
     {limited&&noTripOpen&&<Modal fit title="Kierowcy bez wyjazdu" onClose={()=>setNoTripOpen(false)}>
       <div style={{fontSize:11,opacity:.7,marginBottom:8}}>Aktywni kierowcy, którzy nie mają teraz aktywnego ani zaplanowanego wyjazdu. Kliknij, aby zobaczyć kartę i dokumenty.</div>
       {noTripDrivers.length===0&&<div style={{fontSize:12,opacity:.6}}>Każdy aktywny kierowca ma wyjazd.</div>}
@@ -3857,6 +3868,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
       {vehicles.slice().sort((a,b)=>(a.registration||'').localeCompare(b.registration||'')).map(v=>{
         const vi=getI(v.registration);const {oc,ac,tech}=insCoverage(vi);
         const planned=repairs.filter(r=>r.vehicle_reg===v.registration&&r.status==='zaplanowana').length;
+        const todoN=repairs.filter(r=>r.vehicle_reg===v.registration&&isTodoRep(r)).length;
         const od=vehOdo(v.registration);const odo=od&&od.km;
         return<div key={v.id} data-testid="veh-tile" onClick={()=>{if(!limited)setSelId(v.id);}} style={{...C.card,marginBottom:0,cursor:limited?'default':'pointer',textAlign:'center',padding:'16px 12px',position:'relative'}}>
           {(()=>{const ti1=tripInfo(v.registration);const gr1=(gpsMap[gpsNorm(v.registration)]||{}).raw;
@@ -3878,7 +3890,8 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
           </div>
           <div style={{display:'flex',gap:4,justifyContent:'center',marginTop:8,flexWrap:'wrap'}}>
             {[{l:'OC',ins:oc,t:'oc'},{l:'AC',ins:ac,t:'ac'},{l:'Prz.',ins:tech,t:'przeglad'}].map(({l,ins,t})=>{const s=ins?iS(ins.expiry_date):null;return<span key={l} data-testid={'veh-ins-'+t} title={ins?`${tL(ins.type)} — ważne do ${ins.expiry_date||'?'} (kliknij, aby zobaczyć polisę)`:'Brak polisy — kliknij, aby dodać'} onClick={e=>{e.stopPropagation();if(ins)setPolisaPreview(ins);else{setInsForm({vehicle_reg:v.registration,type:t});setInsModal('add');}}} style={{...bdg(s?s.c:'gray'),fontSize:9,padding:'1px 5px',opacity:ins?1:0.35,cursor:'pointer'}}>{l}{s?`: ${s.l}`:''}</span>;})}
-            {planned>0&&<span style={{...bdg('amber'),fontSize:10,fontWeight:700}}><i className="ti ti-tool" style={{marginRight:3}}/>{planned} napr.</span>}
+            {(()=>{const nd=(v.reg_docs||[]).length;return<span data-testid="veh-regdoc" title={nd?'Dowód rejestracyjny — kliknij, aby zobaczyć':'Brak dowodu rejestracyjnego'+(limited?'':' (wgraj w szczegółach pojazdu)')} onClick={e=>{e.stopPropagation();if(nd)setRegView(v.id);}} style={{...bdg(nd?'green':'gray'),fontSize:9,padding:'1px 5px',opacity:nd?1:0.35,cursor:nd?'pointer':'default'}}><i className="ti ti-id" style={{marginRight:2}}/>Dowód rej.</span>;})()}
+            {todoN>0&&<span data-testid="veh-todo" title="Naprawy do zrobienia" onClick={e=>{e.stopPropagation();setTodoView(v.registration);}} style={{...bdg('amber'),fontSize:10,fontWeight:700,cursor:'pointer'}}><i className="ti ti-tool" style={{marginRight:3}}/>{todoN} napr.</span>}
           </div>
           <div data-testid="veh-svc" title="Kliknij, aby zobaczyć naprawy tego auta" onClick={e=>{e.stopPropagation();onGoToRepairs&&onGoToRepairs(v.registration);}} style={{marginTop:10,borderTop:'0.5px solid rgba(128,128,128,.25)',paddingTop:8,textAlign:'left',cursor:onGoToRepairs?'pointer':'default'}}>
             {SERVICE_KINDS.map(kind=>{
@@ -4473,7 +4486,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
         <div><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:2}}><label style={C.lbl}>Typ naprawy</label><button style={{...C.btn,padding:'1px 6px',fontSize:10}} onClick={()=>{setManualType(p=>!p);if(manualType)setForm(p=>({...p,repair_type:''}))}}>{manualType?'← Lista':'Wpisz ręcznie'}</button></div>
           {manualType?<input style={C.inp} value={form.repair_type||''} onChange={e=>setForm(p=>({...p,repair_type:e.target.value}))} placeholder="Wpisz typ..."/>:<select style={C.inp} value={form.repair_type||''} onChange={e=>setForm(p=>({...p,repair_type:e.target.value}))}><option value="">Wybierz...</option>{repairTypes.map(t=><option key={t}>{t}</option>)}</select>}
         </div>
-        {limited?<div><label style={C.lbl}>Status</label><div data-testid="rep-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>{[['nowa','Do zrobienia','ti-tool'],['zakończona','Zrobiona','ti-circle-check']].map(([v,l,ic])=>{const on=(v==='zakończona')?(form.status==='zakończona'):(form.status!=='zakończona');return<button key={v} type="button" data-testid={'rep-st-'+v} onClick={()=>setForm(p=>({...p,status:v}))} style={{...C.btn,justifyContent:'center',padding:'9px 10px',fontSize:13,fontWeight:on?700:400,border:on?'2px solid '+(v==='zakończona'?'#3FB27F':'#F0A020'):'1px solid rgba(128,128,128,.4)',background:on?(v==='zakończona'?'rgba(63,178,127,.18)':'rgba(240,160,32,.18)'):undefined}}><i className={'ti '+ic}/> {l}</button>;})}</div></div>:<div><label style={C.lbl}>Status</label><select style={C.inp} value={form.status||'nowa'} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="zaplanowana">Zaplanowana</option><option value="nowa">Nowa</option><option value="w toku">W toku</option><option value="zakończona">Zakończona</option></select></div>}
+        {limited?<div><label style={C.lbl}>Status</label><div data-testid="rep-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>{[['zaplanowana','Do zrobienia','ti-tool'],['zakończona','Zrobiona','ti-circle-check']].map(([v,l,ic])=>{const on=(v==='zakończona')?(form.status==='zakończona'):(form.status!=='zakończona');return<button key={v} type="button" data-testid={'rep-st-'+v} onClick={()=>setForm(p=>({...p,status:v}))} style={{...C.btn,justifyContent:'center',padding:'9px 10px',fontSize:13,fontWeight:on?700:400,border:on?'2px solid '+(v==='zakończona'?'#3FB27F':'#F0A020'):'1px solid rgba(128,128,128,.4)',background:on?(v==='zakończona'?'rgba(63,178,127,.18)':'rgba(240,160,32,.18)'):undefined}}><i className={'ti '+ic}/> {l}</button>;})}</div></div>:<div><label style={C.lbl}>Status</label><select style={C.inp} value={form.status||'nowa'} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="zaplanowana">Zaplanowana</option><option value="nowa">Nowa</option><option value="w toku">W toku</option><option value="zakończona">Zakończona</option></select></div>}
         {F('workshop','Warsztat')}
         <div><label style={C.lbl}>Przebieg (km)</label><input style={C.inp} type="number" value={form.mileage||''} onChange={e=>setForm(p=>({...p,mileage:e.target.value.replace(/\s/g,'')}))}/></div>
         <div><label style={C.lbl}>Koszt netto (zł)</label><input style={C.inp} type="number" step="0.01" value={form.cost_net||''} onChange={e=>{
@@ -14557,7 +14570,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r228</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r229</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
