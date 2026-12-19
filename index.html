@@ -14771,7 +14771,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r248</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r249</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15178,8 +15178,8 @@ const MechanicPortal=({token})=>{
     {msg&&<span style={{...bdg('green'),fontSize:11}}>{msg}</span>}
     <button onClick={load} style={{...C.btn,padding:'8px 10px'}} title="Odśwież"><i className="ti ti-refresh"/></button>
   </div>;
-  const numInp=(k,label,ph)=><div style={{flex:1,minWidth:130}}><label style={C.lbl}>{label}</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="number" inputMode="decimal" placeholder={ph||''} value={fields[k]??''} onChange={e=>setFields(p=>({...p,[k]:e.target.value}))}/></div>;
-  const dateInp=(k,label)=><div style={{flex:1,minWidth:130}}><label style={C.lbl}>{label}</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="date" value={fields[k]||''} onChange={e=>setFields(p=>({...p,[k]:e.target.value}))}/></div>;
+  const numInp=(k,label,ph)=><div style={{flex:'1 1 130px',minWidth:0}}><label style={C.lbl}>{label}</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box'}} type="number" inputMode="decimal" placeholder={ph||''} value={fields[k]??''} onChange={e=>setFields(p=>({...p,[k]:e.target.value}))}/></div>;
+  const dateInp=(k,label)=><div style={{flex:'1 1 130px',minWidth:0}}><label style={C.lbl}>{label}</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box',display:'block',WebkitAppearance:'none',appearance:'none',height:44,textAlign:'left'}} type="date" value={fields[k]||''} onChange={e=>setFields(p=>({...p,[k]:e.target.value}))}/></div>;
 
   // ---- WIDOK 1: kafle aut ----
   if(!selVeh){
@@ -15356,7 +15356,7 @@ const MechanicPortal=({token})=>{
               return<div key={item.id} style={{background:'#fff',borderRadius:10,padding:'10px 12px',border:flag?'1.5px solid #F09595':st.status?'1.5px solid transparent':'1.5px dashed #E0C48A'}}>
                 <div style={{fontSize:14,fontWeight:600,marginBottom:6}}>{item.label}{when==='after'&&<span style={{fontSize:11,fontWeight:400,marginLeft:8,color:bef.status==='jest'?'#185FA5':bef.status==='brak'?'#A32D2D':'#999'}}>PRZED: {bef.status==='jest'?'JEST':bef.status==='brak'?'BRAK':'nie oceniono'}{bef.status==='jest'&&bef.qty?` (${bef.qty} szt.)`:''}</span>}</div>
                 <CkYesNo size="lg" disabled={locked||saving} status={st.status} onSet={s2=>setCheck(trip,when,item.id,{status:s2})}/>
-                {item.hasQty&&st.status==='jest'&&<div style={{marginTop:8}}><label style={C.lbl}>Ilość (szt.)</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="number" inputMode="numeric" disabled={locked} defaultValue={st.qty} onBlur={e=>{if(e.target.value!==String(st.qty))setCheck(trip,when,item.id,{qty:e.target.value});}}/></div>}
+                {item.hasQty&&st.status==='jest'&&<div style={{marginTop:8}}><label style={C.lbl}>Ilość (szt.)</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box'}} type="number" inputMode="numeric" disabled={locked} defaultValue={st.qty} onBlur={e=>{if(e.target.value!==String(st.qty))setCheck(trip,when,item.id,{qty:e.target.value});}}/></div>}
               </div>;
             })}
           </div>
@@ -15445,7 +15445,7 @@ const MechanicPortal=({token})=>{
           <div><label style={C.lbl}>Typ naprawy</label><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{[...new Set([...(editRepair.repair_type?[editRepair.repair_type]:[]),...REPAIR_TYPES])].map(t=>{const on=editRepair.repair_type===t;return<button key={t} type="button" onClick={()=>setEditRepair(p=>({...p,repair_type:t}))} style={{padding:'8px 12px',borderRadius:20,border:`1.5px solid ${on?'#178A5E':'#ccc'}`,background:on?'#178A5E':'#fff',color:on?'#fff':'#444',fontSize:13,fontWeight:on?700:500,cursor:'pointer'}}>{on&&<i className="ti ti-check" style={{marginRight:4}}/>}{t}</button>;})}</div></div>
           <div><label style={C.lbl}>Status</label><div data-testid="mech-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>{[['zaplanowana','Do zrobienia','ti-tool','#F0A020'],['zakończona','Zakończona','ti-circle-check','#178A5E']].map(([v,l,ic,col])=>{const on=v==='zakończona'?editRepair.status==='zakończona':editRepair.status!=='zakończona';return<button key={v} type="button" data-testid={'mech-st-'+v} onClick={()=>setEditRepair(p=>({...p,status:v}))} style={{padding:'14px 10px',borderRadius:12,border:`2px solid ${on?col:'#ccc'}`,background:on?col:'#fff',color:on?'#fff':'#444',fontSize:15,fontWeight:on?700:500,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:8}}><i className={'ti '+ic} style={{fontSize:18}}/>{l}</button>;})}</div></div>
           <div><label style={C.lbl}>Warsztat</label><input style={{...C.inp,fontSize:16,padding:'10px'}} value={editRepair.workshop||''} onChange={e=>setEditRepair(p=>({...p,workshop:e.target.value}))}/></div>
-          <div><label style={C.lbl}>Przebieg (km)</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="number" inputMode="decimal" value={editRepair.mileage||''} onChange={e=>setEditRepair(p=>({...p,mileage:e.target.value}))}/></div>
+          <div><label style={C.lbl}>Przebieg (km)</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box'}} type="number" inputMode="decimal" value={editRepair.mileage||''} onChange={e=>setEditRepair(p=>({...p,mileage:e.target.value}))}/></div>
           <div><label style={C.lbl}>Opis</label><textarea style={{...C.inp,minHeight:90,fontSize:15}} value={editRepair.description||''} onChange={e=>setEditRepair(p=>({...p,description:e.target.value}))}/></div>
         </div>
         <div style={{display:'flex',gap:8,marginTop:14}}>
@@ -15460,7 +15460,7 @@ const MechanicPortal=({token})=>{
           <div><label style={C.lbl}>Typy napraw {(newRepair.repair_types||[]).length>0&&<span style={{color:'#178A5E',fontWeight:700}}>(wybrano: {newRepair.repair_types.length})</span>}</label><div style={{fontSize:11,color:'#888',marginBottom:6}}>Możesz zaznaczyć kilka — każdy typ zapisze się jako osobny wpis.</div><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{REPAIR_TYPES.map(t=>{const on=(newRepair.repair_types||[]).includes(t);return<button key={t} type="button" onClick={()=>setNewRepair(p=>{const cur=p.repair_types||[];return{...p,repair_types:cur.includes(t)?cur.filter(x=>x!==t):[...cur,t]};})} style={{padding:'8px 12px',borderRadius:20,border:`1.5px solid ${on?'#178A5E':'#ccc'}`,background:on?'#178A5E':'#fff',color:on?'#fff':'#444',fontSize:13,fontWeight:on?700:500,cursor:'pointer'}}>{on&&<i className="ti ti-check" style={{marginRight:4}}/>}{t}</button>;})}</div></div>
           <div><label style={C.lbl}>Status</label><div data-testid="mech-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>{[['zaplanowana','Do zrobienia','ti-tool','#F0A020'],['zakończona','Zakończona','ti-circle-check','#178A5E']].map(([v,l,ic,col])=>{const on=v==='zakończona'?newRepair.status==='zakończona':newRepair.status!=='zakończona';return<button key={v} type="button" data-testid={'mech-st-'+v} onClick={()=>setNewRepair(p=>({...p,status:v}))} style={{padding:'14px 10px',borderRadius:12,border:`2px solid ${on?col:'#ccc'}`,background:on?col:'#fff',color:on?'#fff':'#444',fontSize:15,fontWeight:on?700:500,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:8}}><i className={'ti '+ic} style={{fontSize:18}}/>{l}</button>;})}</div></div>
           <div><label style={C.lbl}>Warsztat</label><input style={{...C.inp,fontSize:16,padding:'10px'}} value={newRepair.workshop} onChange={e=>setNewRepair(p=>({...p,workshop:e.target.value}))}/></div>
-          <div><label style={C.lbl}>Przebieg (km)</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="number" inputMode="decimal" value={newRepair.mileage} onChange={e=>setNewRepair(p=>({...p,mileage:e.target.value}))}/></div>
+          <div><label style={C.lbl}>Przebieg (km)</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box'}} type="number" inputMode="decimal" value={newRepair.mileage} onChange={e=>setNewRepair(p=>({...p,mileage:e.target.value}))}/></div>
           <div><label style={C.lbl}>Opis</label><textarea style={{...C.inp,minHeight:90,fontSize:15}} value={newRepair.description} onChange={e=>setNewRepair(p=>({...p,description:e.target.value}))} placeholder="Co jest do zrobienia / co zrobiono…"/></div>
         </div>
         <div style={{display:'flex',gap:8,marginTop:14}}>
@@ -15485,11 +15485,11 @@ const MechanicPortal=({token})=>{
         <div style={{fontSize:13,fontWeight:700,marginBottom:4}}>Nowy wyjazd — {reg}</div>
         <div style={{fontSize:12,fontWeight:700,color:'#0A5F5E',marginBottom:10}}>Krok 1 z 2 · Dane wyjazdu</div>
         <div style={{display:'flex',flexDirection:'column',gap:10}}>
-          <div><label style={C.lbl}>Data pobrania auta</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="date" value={newTrip.start_date} onChange={e=>setNewTrip(p=>({...p,start_date:e.target.value}))}/></div>
+          <div><label style={C.lbl}>Data pobrania auta</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box',display:'block',WebkitAppearance:'none',appearance:'none',height:44,textAlign:'left'}} type="date" value={newTrip.start_date} onChange={e=>setNewTrip(p=>({...p,start_date:e.target.value}))}/></div>
           <div><label style={C.lbl}>Kierowca</label>{driverSelect(newTrip.driver_name,v=>setNewTrip(p=>({...p,driver_name:v})))}</div>
           <div><label style={C.lbl}>Numer auta</label><input style={{...C.inp,fontSize:16,padding:'10px',background:'#F2F4F7'}} value={reg} readOnly/></div>
-          <div><label style={C.lbl}>Przebieg na starcie (km)</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="number" inputMode="decimal" value={newTrip.mileage_start} onChange={e=>setNewTrip(p=>({...p,mileage_start:e.target.value}))}/></div>
-          <div><label style={C.lbl}>Ilość paliwa na starcie (L)</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="number" inputMode="decimal" value={newTrip.fuel_start} onChange={e=>setNewTrip(p=>({...p,fuel_start:e.target.value}))}/></div>
+          <div><label style={C.lbl}>Przebieg na starcie (km)</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box'}} type="number" inputMode="decimal" value={newTrip.mileage_start} onChange={e=>setNewTrip(p=>({...p,mileage_start:e.target.value}))}/></div>
+          <div><label style={C.lbl}>Ilość paliwa na starcie (L)</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box'}} type="number" inputMode="decimal" value={newTrip.fuel_start} onChange={e=>setNewTrip(p=>({...p,fuel_start:e.target.value}))}/></div>
         </div>
         <div style={{display:'flex',gap:8,marginTop:14}}>
           <button style={{...C.btn,flex:1,padding:'12px'}} onClick={()=>setNewTrip(null)}>Anuluj</button>
