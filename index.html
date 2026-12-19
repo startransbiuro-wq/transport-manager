@@ -14771,7 +14771,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r246</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r247</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14890,7 +14890,8 @@ class ErrorBoundary extends React.Component{
 const MechanicPortal=({token})=>{
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
-  const [data,setData]=useState({vehicles:[],repairs:[],trips:[],drivers:[],settings:{}});
+  const [data,setData]=useState({vehicles:[],repairs:[],trips:[],drivers:[],settings:{},insurance:[],fuelRecs:[]});
+  const [baseMap,setBaseMap]=useState({});
   const [newRepair,setNewRepair]=useState(null);
   const [editRepair,setEditRepair]=useState(null);
   const [linkOpen,setLinkOpen]=useState(false);
@@ -14912,15 +14913,23 @@ const MechanicPortal=({token})=>{
   const load=async()=>{
     setLoading(true);setError('');
     try{
-      const [vehicles,repairs,trips,drivers,settingsArr]=await Promise.all([sbFetch('vehicles'),sbFetch('repairs'),sbFetch('trips'),sbFetch('drivers',{light:true}),sbFetch('settings')]);
+      const [vehicles,repairs,trips,drivers,settingsArr,insurance,fuelRecs]=await Promise.all([sbFetch('vehicles'),sbFetch('repairs'),sbFetch('trips'),sbFetch('drivers',{light:true}),sbFetch('settings'),sbFetch('insurance').catch(()=>[]),sbFetch('fuel_records').catch(()=>[])]);
       const settings=settingsArr[0]||{};
       if(!settings.mechanic_token||settings.mechanic_token!==token||settings.mechanic_enabled===false){
         setError('Link jest nieprawidłowy lub został wyłączony. Poproś o nowy link.');
-      }else setData({vehicles,repairs,trips,drivers,settings});
+      }else setData({vehicles,repairs,trips,drivers,settings,insurance,fuelRecs});
     }catch(e){setError('Błąd wczytywania danych: '+e.message);}
     setLoading(false);
   };
   useEffect(()=>{load();},[]);
+  // GPS: mechanik nie widzi lokalizacji — z odpowiedzi zostaje tylko znacznik „na bazie”
+  const mechGpsUrl=((data.settings&&data.settings.gps_url)||'').trim();
+  useEffect(()=>{
+    if(!mechGpsUrl)return;let dead=false;
+    const ld=async()=>{try{const r=await fetch(mechGpsUrl,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const arr=Array.isArray(j)?j:(j&&Array.isArray(j.data)?j.data:[]);
+      const m={};arr.forEach(v=>{if(v&&v.plate)m[gpsNorm(v.plate)]=atBase(v.geolocation);});if(!dead)setBaseMap(m);}catch(e){}};
+    ld();const t=setInterval(()=>{if(!document.hidden)ld();},60000);return()=>{dead=true;clearInterval(t);};
+  },[mechGpsUrl]);
 
   const flash=t=>{setMsg(t);setTimeout(()=>setMsg(''),2200);};
   // Pobierz najnowsze ustawienia (rodzaje napraw, przypięte) bez przeładowania całego portalu
@@ -15175,21 +15184,58 @@ const MechanicPortal=({token})=>{
   // ---- WIDOK 1: kafle aut ----
   if(!selVeh){
     const vs=data.vehicles.slice().sort((a,b)=>(a.registration||'').localeCompare(b.registration||''));
+    const allTrips=data.trips.filter(t=>!t.deleted);
+    const odoOf=reg=>{const k=gpsNorm(reg);let best=null;
+      const add=(date,mil,src)=>{const km=parseInt(String(mil==null?'':mil).replace(/[^\d]/g,''));const d=String(date||'').slice(0,10);if(!(km>0)||!d)return;if(!best||d>best.date||(d===best.date&&km>best.km))best={km,date:d,src};};
+      allTrips.filter(t=>gpsNorm(t.vehicle_reg)===k).forEach(t=>{(t.fuels||[]).forEach(f=>{if(!f.deleted)add(f.date,f.mileage,'fuel');});add(t.mileage_end_at||t.end_date||t.start_date,t.mileage_end,'trip_end');});
+      (data.fuelRecs||[]).forEach(r=>{if(!r.deleted&&gpsNorm(r.vehicle_reg)===k)add(r.date,r.mileage,'fuel');});
+      return best;};
     return wrap(<>
       {header('Pojazdy')}
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+      <div data-testid="mech-grid" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',gap:12}}>
         {vs.map(v=>{
-          const open=data.repairs.filter(r=>r.vehicle_reg===v.registration&&r.status==='zaplanowana').length;
-          const active=data.trips.filter(t=>t.vehicle_reg===v.registration&&t.status==='aktywny').length;
-          return<button key={v.id||v.registration} onClick={()=>{setSelVeh(v);setTab('naprawy');setSelTripId(null);}} style={{background:'#fff',border:'none',borderRadius:14,padding:'18px 10px',textAlign:'center',cursor:'pointer',boxShadow:'0 1px 3px rgba(0,0,0,.08)'}}>
+          const open=data.repairs.filter(r=>r.vehicle_reg===v.registration&&!r.deleted&&r.status!=='zakończona'&&r.status!=='anulowana').length;
+          const vt=allTrips.filter(t=>t.vehicle_reg===v.registration);
+          const act=vt.filter(t=>t.status==='aktywny').sort((a,b)=>String(b.start_date||'').localeCompare(String(a.start_date||'')))[0]||null;
+          const planned=!act?vt.filter(t=>(t.status||'zaplanowany')==='zaplanowany').sort((a,b)=>String(a.start_date||'').localeCompare(String(b.start_date||'')))[0]:null;
+          const shown=act||planned||vt.slice().sort((a,b)=>String(b.start_date||'').localeCompare(String(a.start_date||'')))[0]||null;
+          const lab=act?'W trasie':planned?'Zaplanowany':'Ostatni wyjazd';
+          const cov=insCoverage((data.insurance||[]).filter(i=>i.vehicle_reg===v.registration&&!i.deleted));
+          const od=odoOf(v.registration);
+          const onBase=!!baseMap[gpsNorm(v.registration)];
+          const insDays=exp=>{if(!exp)return null;const d=Math.ceil((new Date(exp+'T00:00:00')-new Date(today()+'T00:00:00'))/864e5);return d<0?{l:'Wygasłe',c:'red'}:d<=7?{l:d+'d',c:'red'}:d<=30?{l:d+'d',c:'amber'}:{l:'OK',c:'green'};};
+          const nd=(v.reg_docs||[]).length;
+          return<div key={v.id||v.registration} data-testid="mech-tile" data-base={onBase?'1':'0'} onClick={()=>{setSelVeh(v);setTab('naprawy');setSelTripId(null);}} style={{background:'#FEFEFE',color:'#1a2230',borderRadius:16,padding:'16px 12px',textAlign:'center',cursor:'pointer',boxShadow:'0 1px 3px rgba(0,0,0,.08)',display:'flex',flexDirection:'column',...(onBase?{border:'1.5px solid rgba(63,178,127,.55)',boxShadow:'0 0 0 3px rgba(63,178,127,.12)'}:{border:'1.5px solid transparent'})}}>
             <i className="ti ti-truck" style={{fontSize:26,color:'#178A5E'}}/>
-            <div style={{fontSize:18,fontWeight:700,marginTop:6,letterSpacing:'.03em'}}>{v.registration}</div>
-            <div style={{fontSize:11,color:'#888',marginTop:2}}>{[v.brand,v.model].filter(Boolean).join(' ')||'–'}</div>
+            <div style={{fontSize:20,fontWeight:700,marginTop:4,letterSpacing:'.03em',color:'#185FA5'}}>{v.registration}</div>
+            <div style={{fontSize:11,color:'#888',marginTop:2}}>{[v.brand,v.model].filter(Boolean).join(' ')||'–'}{v.year?' · '+v.year:''}</div>
+            {onBase&&<div style={{marginTop:6}}><BaseTag loc="Kościeleczki 47A"/></div>}
+            {shown?<div data-testid="mech-driver" style={{marginTop:8,fontSize:12}}>
+              <div style={{fontWeight:600}}><i className="ti ti-user" style={{marginRight:4,fontSize:13,opacity:.7}}/>{shown.driver_name||'bez kierowcy'}</div>
+              <div style={{fontSize:10,opacity:.85,marginTop:2,display:'inline-block',padding:'1px 6px',borderRadius:6,border:'0.5px dashed rgba(128,128,128,.5)'}}><span style={{...bdg(act?'green':planned?'amber':'gray'),fontSize:9,padding:'0 5px',marginRight:5}}>{lab}</span>{shown.start_date||'?'} → {shown.end_date||(act?'w trasie':'?')}</div>
+            </div>:<div style={{fontSize:11,opacity:.5,marginTop:8}}>brak wyjazdów</div>}
+            <div data-testid="mech-odo" style={{marginTop:8,fontSize:15,fontWeight:600}}><i className="ti ti-gauge" style={{fontSize:14,opacity:.7,marginRight:4}}/>{od?fmtKm(od.km)+' km':<span style={{color:'#888',fontWeight:400,fontSize:12}}>brak danych o przebiegu</span>}
+              {od&&<div style={{fontSize:10,fontWeight:400,opacity:.6,marginTop:1}}>{od.src==='trip_end'?'z końca wyjazdu ':'z tankowania '}{od.date}</div>}</div>
             <div style={{display:'flex',gap:4,justifyContent:'center',marginTop:8,flexWrap:'wrap'}}>
-              {open>0&&<span style={{...bdg('amber'),fontSize:11,fontWeight:700}}><i className="ti ti-tool" style={{marginRight:3}}/>{open} napr.</span>}
-              {active>0&&<span style={{...bdg('green'),fontSize:10}}>w trasie</span>}
+              {[['OC',cov.oc],['AC',cov.ac],['Prz.',cov.tech]].map(([l,ins])=>{const st=ins?insDays(ins.expiry_date):null;return<span key={l} style={{...bdg(st?st.c:'gray'),fontSize:9,padding:'1px 5px',opacity:ins?1:.35}}>{l}{st?': '+st.l:''}</span>;})}
+              <span style={{...bdg(nd?'green':'gray'),fontSize:9,padding:'1px 5px',opacity:nd?1:.35}}><i className="ti ti-id" style={{marginRight:2}}/>Dowód rej.</span>
+              {open>0&&<span style={{...bdg('amber'),fontSize:10,fontWeight:700}}><i className="ti ti-tool" style={{marginRight:3}}/>{open} napr.</span>}
             </div>
-          </button>;
+            <div style={{marginTop:10,borderTop:'0.5px solid rgba(128,128,128,.25)',paddingTop:8,textAlign:'left',flex:1}}>
+              {SERVICE_KINDS.map(kind=>{const r=lastService(data.repairs,v.registration,kind);const m=r?svcMileage(r):null;const since=(m&&od&&od.km>=m)?od.km-m:null;
+                return<div key={kind.k} style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:8,fontSize:11,padding:'2px 0'}}>
+                  <span style={{opacity:.75,whiteSpace:'nowrap'}}><i className={'ti '+kind.icon} style={{marginRight:4,fontSize:12}}/>{kind.label}</span>
+                  <span style={{textAlign:'right'}}>{!r?<span style={{opacity:.45}}>brak wpisu</span>:since!=null?<><b>{fmtKm(since)} km temu</b><span style={{opacity:.55,fontSize:10}}> · {r.date||''}</span></>:<span style={{opacity:.8}}>{r.date||'—'}</span>}</span>
+                </div>;})}
+            </div>
+            <button data-testid={act?'mech-trip-end':'mech-trip-start'} onClick={e=>{e.stopPropagation();
+              setSelVeh(v);setSelTripId(null);setNewRepair(null);setEditRepair(null);
+              if(act){setTab('wyjazdy');setSelTripId(act.id);setTripTab('dane');setFields({});setWizard(null);}
+              else{setTab('wyjazdy');setNewTrip({start_date:today(),driver_name:'',mileage_start:'',fuel_start:''});}
+            }} style={{...(act?{...C.btn,color:'#A32D2D',borderColor:'#F09595',background:'#FEFEFE'}:C.btnP),width:'100%',justifyContent:'center',marginTop:10,padding:'11px',fontSize:14,fontWeight:700}}>
+              <i className={'ti '+(act?'ti-flag-check':'ti-player-play')}/> {act?'Zakończ / edytuj wyjazd':'Rozpocznij wyjazd'}
+            </button>
+          </div>;
         })}
       </div>
       {vs.length===0&&<div style={{textAlign:'center',color:'#888',padding:30}}>Brak pojazdów.</div>}
