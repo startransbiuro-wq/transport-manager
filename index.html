@@ -14771,7 +14771,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r249</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r250</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15182,14 +15182,15 @@ const MechanicPortal=({token})=>{
   const dateInp=(k,label)=><div style={{flex:'1 1 130px',minWidth:0}}><label style={C.lbl}>{label}</label><input style={{...C.inp,fontSize:16,padding:'10px',width:'100%',minWidth:0,boxSizing:'border-box',display:'block',WebkitAppearance:'none',appearance:'none',height:44,textAlign:'left'}} type="date" value={fields[k]||''} onChange={e=>setFields(p=>({...p,[k]:e.target.value}))}/></div>;
 
   // ---- WIDOK 1: kafle aut ----
+  // aktualny przebieg: tankowania lub przebieg końcowy wyjazdu (najświeższy)
+  const odoOf=reg=>{const k=gpsNorm(reg);let best=null;
+    const add=(date,mil,src)=>{const km=parseInt(String(mil==null?'':mil).replace(/[^\d]/g,''));const d=String(date||'').slice(0,10);if(!(km>0)||!d)return;if(!best||d>best.date||(d===best.date&&km>best.km))best={km,date:d,src};};
+    data.trips.filter(t=>!t.deleted).filter(t=>gpsNorm(t.vehicle_reg)===k).forEach(t=>{(t.fuels||[]).forEach(f=>{if(!f.deleted)add(f.date,f.mileage,'fuel');});add(t.mileage_end_at||t.end_date||t.start_date,t.mileage_end,'trip_end');});
+    (data.fuelRecs||[]).forEach(r=>{if(!r.deleted&&gpsNorm(r.vehicle_reg)===k)add(r.date,r.mileage,'fuel');});
+    return best;};
   if(!selVeh){
     const vs=data.vehicles.slice().sort((a,b)=>(a.registration||'').localeCompare(b.registration||''));
     const allTrips=data.trips.filter(t=>!t.deleted);
-    const odoOf=reg=>{const k=gpsNorm(reg);let best=null;
-      const add=(date,mil,src)=>{const km=parseInt(String(mil==null?'':mil).replace(/[^\d]/g,''));const d=String(date||'').slice(0,10);if(!(km>0)||!d)return;if(!best||d>best.date||(d===best.date&&km>best.km))best={km,date:d,src};};
-      allTrips.filter(t=>gpsNorm(t.vehicle_reg)===k).forEach(t=>{(t.fuels||[]).forEach(f=>{if(!f.deleted)add(f.date,f.mileage,'fuel');});add(t.mileage_end_at||t.end_date||t.start_date,t.mileage_end,'trip_end');});
-      (data.fuelRecs||[]).forEach(r=>{if(!r.deleted&&gpsNorm(r.vehicle_reg)===k)add(r.date,r.mileage,'fuel');});
-      return best;};
     return wrap(<>
       {header('Pojazdy')}
       <div data-testid="mech-grid" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',gap:12}}>
@@ -15393,6 +15394,7 @@ const MechanicPortal=({token})=>{
   // ---- WIDOK 2: auto (naprawy / wyjazdy) ----
   return wrap(<>
     {header(<>{reg}{vinChip(selVeh.vin)}</>,()=>{setSelVeh(null);setNewTrip(null);setNewRepair(null);setEditRepair(null);setRepFilter('');setPinEdit(false);setShowHistory(false);})}
+    {(()=>{const od=odoOf(reg);return<div data-testid="mech-cur-odo" style={{display:'flex',alignItems:'baseline',gap:8,flexWrap:'wrap',margin:'-4px 0 12px'}}><i className="ti ti-gauge" style={{fontSize:16,opacity:.7}}/><span style={{fontSize:20,fontWeight:700}}>{od?fmtKm(od.km)+' km':'brak danych o przebiegu'}</span>{od&&<span style={{fontSize:11,opacity:.65}}>{od.src==='trip_end'?'z końca wyjazdu ':'z tankowania '}{od.date}</span>}</div>;})()}
     <div style={{fontSize:12,color:'#888',marginTop:-8,marginBottom:12}}>
       {[selVeh.brand,selVeh.model,selVeh.year].filter(Boolean).join(' ')}
     </div>
@@ -15430,7 +15432,7 @@ const MechanicPortal=({token})=>{
             return<button key={t} onClick={()=>setRepFilter(sel?'':t)} style={{textAlign:'left',background:sel?'#E3F3F2':'#F2F4F7',border:`1.5px solid ${sel?'#178A5E':'transparent'}`,borderRadius:10,padding:'9px 10px',cursor:'pointer'}}>
               <div style={{fontSize:13,fontWeight:700}}>{t}</div>
               <div style={{fontSize:11,color:last?'#3B6D11':'#999',marginTop:3,lineHeight:1.35}}>
-                {last?<><span style={{color:'#888',fontWeight:600}}>ostatni wpis</span><br/>{last.date}{last.mileage?<><br/>{Number(last.mileage).toLocaleString('pl-PL')} km</>:<><br/>przebieg: brak</>}</>:'brak wpisów'}
+                {last?<><span style={{color:'#888',fontWeight:600}}>ostatni wpis</span><br/>{last.date}{last.mileage?<><br/>{Number(last.mileage).toLocaleString('pl-PL')} km</>:<><br/>przebieg: brak</>}{(()=>{const c=odoOf(reg),m=svcMileage(last);return c&&m&&c.km>=m?<><br/><b>{fmtKm(c.km-m)} km temu</b></>:null;})()}</>:'brak wpisów'}
               </div>
             </button>;
           })}
@@ -15474,7 +15476,7 @@ const MechanicPortal=({token})=>{
           <div style={{fontSize:14,fontWeight:600}}>{r.repair_type||'Naprawa'}</div>
           <span style={{...bdg(r.status==='zaplanowana'?'blue':r.status==='w toku'?'amber':'green'),fontSize:10,whiteSpace:'nowrap'}}>{r.status||'–'}</span>
         </div>
-        <div style={{fontSize:11,color:'#888',marginTop:2}}>{r.date||'–'}{r.mileage?` · ${r.mileage} km`:''}{r.workshop?` · ${r.workshop}`:''}</div>
+        <div style={{fontSize:11,color:'#888',marginTop:2}}>{r.date||'–'}{r.mileage?` · ${r.mileage} km`:''}{(()=>{const c=odoOf(reg),m=svcMileage(r);return r.status!=='zaplanowana'&&c&&m&&c.km>=m?` · ${fmtKm(c.km-m)} km temu`:'';})()}{r.workshop?` · ${r.workshop}`:''}</div>
         {r.description&&<div style={{fontSize:12,marginTop:6,color:'#444',whiteSpace:'pre-wrap'}}>{r.description}</div>}
       </div>)}
       {!formOpen&&<button onClick={()=>{setRepFilter('');setShowHistory(v=>!v);}} style={{...C.btn,width:'100%',justifyContent:'center',padding:'12px',fontSize:13}}><i className={`ti ${showHistory?'ti-chevron-up':'ti-history'}`}/> {showHistory?'Ukryj historię napraw':`Historia napraw (${vRepairs.length})`}</button>}
