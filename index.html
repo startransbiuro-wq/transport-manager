@@ -1810,9 +1810,9 @@ const handleEnterNext=e=>{
   }
 };
 
-const Modal=({title,onClose,children,wide,xl,full})=>(
+const Modal=({title,onClose,children,wide,xl,full,fit})=>(
   <div className="tm-ov" style={C.ov} onClick={onClose}>
-    <div className="modal-box" style={{...C.mbox,width:full?'min(1800px,97vw)':xl?'min(1240px,95vw)':wide?660:500,maxWidth:'95vw'}} onClick={e=>e.stopPropagation()}>
+    <div className="modal-box" style={{...C.mbox,width:full?'min(1800px,97vw)':xl?'min(1240px,95vw)':wide?660:500,maxWidth:'95vw',...(fit?{maxHeight:'calc(100dvh - 40px)',overflowY:'auto'}:null)}} onClick={e=>e.stopPropagation()}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:14}}>
         <h2 style={{fontSize:14,fontWeight:500,margin:0}}>{title}</h2>
         <button style={{...C.btn,padding:'2px 6px'}} onClick={onClose}><i className="ti ti-x"/></button>
@@ -2784,6 +2784,7 @@ const DrvScanBox=({form,setForm,fk,docKey,onErr})=>{
         <div style={{fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',opacity:.85}}>{name||'załączony plik'}</div>
         <div style={{display:'flex',gap:6,marginTop:6,flexWrap:'wrap'}}>
           <button type="button" style={{...C.btn,padding:'3px 9px',fontSize:11,color:'#185FA5'}} onClick={()=>setPrev(p=>!p)}><i className="ti ti-eye"/> {prev?'Ukryj podgląd':'Podgląd'}</button>
+          <DlBtn url={file} name={name}/>
           <label style={{...C.btn,padding:'3px 9px',fontSize:11,cursor:'pointer',position:'relative',overflow:'hidden',display:'inline-flex',alignItems:'center',gap:4}}><i className="ti ti-plus"/> Dodaj kolejny (zastąp)<input data-testid="scan-input" type="file" accept=".pdf,application/pdf,image/*" onChange={e=>{const fl=Array.from(e.target.files);e.target.value='';add(fl);}} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
           <button type="button" style={{...C.btn,padding:'3px 9px',fontSize:11,color:'#E24B4A'}} title="Usuń plik" onClick={()=>setForm(p=>({...p,[fk]:'',[fk+'_name']:''}))}><i className="ti ti-trash"/> Usuń</button>
         </div>
@@ -2799,7 +2800,20 @@ const DrvScanBox=({form,setForm,fk,docKey,onErr})=>{
   </div>;
 };
 // zielona karta wgranego pliku: miniatura, nazwa, Podgląd (pod kartą), Usuń
-const FileCard=({url,name,meta,onDelete,testid})=>{
+// pobranie pliku (data: lub URL z chmury) jako plik na dysk
+const dlFile=async(url,name)=>{
+  if(!url)return;
+  const ext=(()=>{const m=String(name||'').match(/\.[a-z0-9]{2,5}$/i);if(m)return '';const t=(String(url).match(/^data:([^;,]+)/)||[])[1]||'';return t==='application/pdf'?'.pdf':t==='image/png'?'.png':t==='image/jpeg'?'.jpg':'';})();
+  const fn=(name||'dokument')+ext;
+  try{
+    let href=url,tmp=null;
+    if(!/^data:/.test(url)){const r=await fetch(url);if(!r.ok)throw new Error('HTTP '+r.status);tmp=URL.createObjectURL(await r.blob());href=tmp;}
+    const a=document.createElement('a');a.href=href;a.download=fn;document.body.appendChild(a);a.click();a.remove();
+    if(tmp)setTimeout(()=>URL.revokeObjectURL(tmp),4000);
+  }catch(e){window.open(url,'_blank');}
+};
+const DlBtn=({url,name})=><button type="button" data-testid="file-dl" style={{...C.btn,padding:'3px 9px',fontSize:11,color:'#185FA5'}} title="Pobierz plik" onClick={()=>dlFile(url,name)}><i className="ti ti-download"/> Pobierz</button>;
+const FileCard=({url,name,meta,onDelete,testid,dl})=>{
   const [prev,setPrev]=useState(false);const pdf=isPdfFile(url,name);
   return<div data-testid={testid} style={{marginTop:6}}>
     <div style={{display:'flex',alignItems:'center',gap:10,padding:8,borderRadius:10,border:'1.5px solid #3FB27F',background:'rgba(63,178,127,.12)'}}>
@@ -2811,6 +2825,7 @@ const FileCard=({url,name,meta,onDelete,testid})=>{
         <div style={{fontSize:11,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',opacity:.85}}>{name||'załączony plik'}</div>
       </div>
       <button type="button" style={{...C.btn,padding:'3px 9px',fontSize:11,color:'#185FA5'}} onClick={()=>setPrev(p=>!p)}><i className="ti ti-eye"/> {prev?'Ukryj':'Podgląd'}</button>
+      {dl!==false&&<DlBtn url={url} name={name}/>}
       {onDelete&&<button type="button" style={{...C.btn,padding:'3px 9px',fontSize:11,color:'#E24B4A'}} title="Usuń plik" onClick={onDelete}><i className="ti ti-trash"/></button>}
     </div>
     {prev&&<div style={{marginTop:6}}>{pdf?<iframe src={url} title="podgląd" style={{width:'100%',height:340,border:'none',borderRadius:6,background:'#fff'}}/>:<img src={url} alt="" style={{maxWidth:'100%',maxHeight:340,borderRadius:6}}/>}</div>}
@@ -3150,17 +3165,17 @@ const DrvSpedWindow=({driver,me,onClose})=>{
     if(!ok){setErr('Nie udało się zarejestrować otwarcia — dostęp wstrzymany. Spróbuj ponownie lub skontaktuj się z administratorem.');return;}
     setOpened(p=>({...p,[s.k]:at}));setAsk(null);setSec(s.k);};
   const R=(l,v)=>v?<div style={{display:'flex',gap:8,fontSize:13,padding:'3px 0'}}><span style={{opacity:.6,minWidth:150}}>{l}</span><span style={{fontWeight:500,wordBreak:'break-word'}}>{v}</span></div>:null;
-  const F=(url,name)=>url?<FileCard url={url} name={name}/>:<div style={{fontSize:11,opacity:.6,marginTop:6}}>Brak skanu.</div>;
+  const F=(url,name,dl)=>url?<FileCard url={url} name={name} dl={!!dl}/>:<div style={{fontSize:11,opacity:.6,marginTop:6}}>Brak skanu.</div>;
   const view=k=>{
     if(k==='basic')return<div>{R('Imię i nazwisko',nm)}{R('PESEL',d.pesel)}{R('Data urodzenia',d.birth_date)}{R('Kraj',d.country)}{R('Telefon',(d.phones||[]).filter(Boolean).join(', '))}{R('Adres',d.address)}</div>;
-    if(k==='license')return<div>{R('Numer',d.license_number)}{R('Kraj wydania',d.license_country)}{R('Data wydania',d.license_issue)}{R('Ważne do',d.license_expiry)}{F(d.license_pdf,d.license_pdf_name)}</div>;
-    if(k==='ident')return<div>{R('Rodzaj',d.id_type==='paszport'?'Paszport':'Dowód osobisty')}{R('Numer',d.id_number)}{R('Data wydania',d.id_issue)}{R('Ważne do',d.id_expiry)}{F(d.id_pdf,d.id_pdf_name)}</div>;
+    if(k==='license')return<div>{R('Numer',d.license_number)}{R('Kraj wydania',d.license_country)}{R('Data wydania',d.license_issue)}{R('Ważne do',d.license_expiry)}{F(d.license_pdf,d.license_pdf_name,1)}</div>;
+    if(k==='ident')return<div>{R('Rodzaj',d.id_type==='paszport'?'Paszport':'Dowód osobisty')}{R('Numer',d.id_number)}{R('Data wydania',d.id_issue)}{R('Ważne do',d.id_expiry)}{F(d.id_pdf,d.id_pdf_name,1)}</div>;
     if(k==='card')return<div>{R('Numer karty',d.driver_card_number)}{R('Data wydania',d.driver_card_issue)}{R('Ważna do',d.driver_card_expiry)}{F(d.driver_card_pdf,d.driver_card_pdf_name)}</div>;
     if(k==='cert')return<div>{R('Numer świadectwa',d.driver_certificate_number)}{R('Ważne do',d.driver_certificate_expiry)}{F(d.driver_certificate_pdf,d.driver_certificate_pdf_name)}</div>;
-    if(k==='imi'){const im=d.imi_documents||[];return<div>{im.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak dokumentów IMI.</div>}{im.map(x=><div key={x.id} style={{marginBottom:8}}>{R('Kraj',x.country)}{R('Ważne do',x.expiry)}{F(x.file_url,x.file_name)}</div>)}</div>;}
+    if(k==='imi'){const im=d.imi_documents||[];return<div>{im.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak dokumentów IMI.</div>}{im.map(x=><div key={x.id} style={{marginBottom:8}}>{R('Kraj',x.country)}{R('Ważne do',x.expiry)}{F(x.file_url,x.file_name,1)}</div>)}</div>;}
     if(k==='residence'){const b=DRV_RES_BASIS.find(x=>x[0]===d.residence_basis);return<div>{R('Zasada pobytu',b?b[1]:d.residence_basis)}{R('Numer dokumentu',d.residence_number)}{R('Ważne do',d.residence_doc_expiry)}
-      {acc.residence?F(d.residence_pdf,d.residence_pdf_name):<div data-testid="da-res-locked" style={{marginTop:8,padding:10,borderRadius:8,border:'1px dashed rgba(128,128,128,.5)',fontSize:12}}><i className="ti ti-lock"/> Podgląd i pobranie dokumentu wymaga zgody administratora.</div>}</div>;}
-    if(k==='docs'){const dl=d.documents||[];return<div>{dl.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak plików.</div>}{dl.map((m,i)=><FileCard key={i} url={m.data} name={m.name} meta={m.uploaded}/>)}</div>;}
+      {acc.residence?F(d.residence_pdf,d.residence_pdf_name,1):<div data-testid="da-res-locked" style={{marginTop:8,padding:10,borderRadius:8,border:'1px dashed rgba(128,128,128,.5)',fontSize:12}}><i className="ti ti-lock"/> Podgląd i pobranie dokumentu wymaga zgody administratora.</div>}</div>;}
+    if(k==='docs'){const dl=d.documents||[];return<div>{dl.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak plików.</div>}{dl.map((m,i)=><FileCard key={i} url={m.data} name={m.name} meta={m.uploaded} dl={true}/>)}</div>;}
     if(k==='other'){const stL={aktywny:'Aktywny',w_rekrutacji:'W rekrutacji',urlop:'Urlop',zwolnienie:'Zwolnienie',nieaktywny:'Nieaktywny'}[d.status||'aktywny']||d.status;return<div>{R('Status',stL)}{R('Stanowisko',d.position==='spedytor'?'Spedytor':'Kierowca')}</div>;}
     return null;};
   const tileInfo=s=>{const r=DA_RULES[s.k];
@@ -3173,7 +3188,7 @@ const DrvSpedWindow=({driver,me,onClose})=>{
   };
   const cur=sec&&secs.find(x=>x.k===sec);
   return<>
-    <Modal xl title={'Dokumenty: '+nm} onClose={onClose}>
+    <Modal xl fit title={'Dokumenty: '+nm} onClose={onClose}>
       {!d&&!err&&<div style={{fontSize:12,opacity:.7,padding:10}}>Ładuję…</div>}
       {err&&<div data-testid="da-err" style={{fontSize:12,color:'#E5484D',marginBottom:8}}>{err}</div>}
       {d&&<div data-testid="da-sections" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(230px,1fr))',gap:12}}>
@@ -3187,12 +3202,12 @@ const DrvSpedWindow=({driver,me,onClose})=>{
       </div>}
       <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btnP} onClick={onClose}>Zamknij</button></div>
     </Modal>
-    {ask&&<Modal title={'Otwarcie: '+lbl(ask)} onClose={()=>{setAsk(null);setErr('');}}>
+    {ask&&<Modal fit title={'Otwarcie: '+lbl(ask)} onClose={()=>{setAsk(null);setErr('');}}>
       <div data-testid="da-ask" style={{fontSize:13,lineHeight:1.5}}><i className="ti ti-eye-check" style={{fontSize:20,color:'#185FA5'}}/> Dostęp do tego dokumentu zostanie nadany od razu, ale <b>otwarcie jest rejestrowane</b> (kto, kiedy, który dokument) i widoczne dla administratora.</div>
       {err&&<div style={{fontSize:12,color:'#E5484D',marginTop:8}}>{err}</div>}
       <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btn} onClick={()=>{setAsk(null);setErr('');}}>Anuluj</button><button type="button" data-testid="da-confirm" style={C.btnP} disabled={busy} onClick={confirmOpen}>{busy?'Rejestruję…':'Otwórz dokument'}</button></div>
     </Modal>}
-    {cur&&d&&<Modal title={lbl(cur)+' — '+nm} onClose={()=>setSec(null)} wide>
+    {cur&&d&&<Modal fit title={lbl(cur)+' — '+nm} onClose={()=>setSec(null)} wide>
       {DA_RULES[cur.k]==='logged'&&opened[cur.k]&&<div data-testid="da-logged" style={{fontSize:11,color:'#185FA5',marginBottom:8}}><i className="ti ti-eye-check"/> Zarejestrowano otwarcie: {daFmt(opened[cur.k])} ({me})</div>}
       <div data-testid={'da-view-'+cur.k}>{view(cur.k)}</div>
       <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btnP} onClick={()=>setSec(null)}>Zamknij</button></div>
@@ -3828,12 +3843,12 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
   };
   return(<div>
     {!selId&&<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><h1 style={{fontSize:18,fontWeight:500,margin:0}}>Pojazdy</h1>{limited?<button data-testid="veh-notrip" style={C.btn} onClick={()=>setNoTripOpen(true)}><i className="ti ti-user-question"/> Kierowcy bez wyjazdu ({noTripDrivers.length})</button>:<button data-testid="veh-add" style={C.btnP} onClick={()=>{setForm({});setModal('add')}}><i className="ti ti-plus"/> Dodaj pojazd</button>}</div>}
-    {limited&&noTripOpen&&<Modal title="Kierowcy bez wyjazdu" onClose={()=>setNoTripOpen(false)}>
+    {limited&&noTripOpen&&<Modal fit title="Kierowcy bez wyjazdu" onClose={()=>setNoTripOpen(false)}>
       <div style={{fontSize:11,opacity:.7,marginBottom:8}}>Aktywni kierowcy, którzy nie mają teraz aktywnego ani zaplanowanego wyjazdu. Kliknij, aby zobaczyć kartę i dokumenty.</div>
       {noTripDrivers.length===0&&<div style={{fontSize:12,opacity:.6}}>Każdy aktywny kierowca ma wyjazd.</div>}
       <div data-testid="notrip-list" style={{display:'flex',flexDirection:'column',gap:6}}>{noTripDrivers.map(d=>{const nm=((d.first_name||'')+' '+(d.last_name||'')).trim();return<button key={d.id} type="button" data-testid="notrip-item" style={{...C.btn,justifyContent:'flex-start',textAlign:'left',padding:'8px 12px',fontSize:13}} onClick={()=>{setNoTripOpen(false);setDrvOpen(nm);}}><i className="ti ti-user"/> {nm}</button>;})}</div>
     </Modal>}
-    {limited&&drvOpen&&<Modal xl title={drvOpen} onClose={()=>setDrvOpen(null)}>
+    {limited&&drvOpen&&<Modal xl fit title={drvOpen} onClose={()=>setDrvOpen(null)}>
       <Drivers embedded viewOnly db={db} meName={meName} nav={{chat:onOpenChat,gps:onGoToGps}} only={d=>((d.first_name||'')+' '+(d.last_name||'')).trim()===drvOpen}/>
     </Modal>}
     {!selId&&<div data-testid="veh-grid" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(250px,1fr))',gap:12}}>
@@ -14540,7 +14555,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r222</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r224</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
