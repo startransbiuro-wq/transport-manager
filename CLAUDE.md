@@ -10,3 +10,6 @@ Spedytor widzi w module Zlecenia tylko: listę zleceń (`OrdersListLimited`: kwo
 datę doręczenia dokumentów z faktury (`delivery_date`, pomarańczowa kropka; tylko odczyt), podgląd 1. strony PDF zlecenia, kolumny Nadpłata (tylko kwoty nadpłat — nigdy zyski) i Uwagi (wyłącznie ręcznie wpisane `manual_notes`, bez uwag z PDF), bez kontrahenta, przycisk "Dodaj zlecenie" (PDF) na liście i nadpłaty (tylko podgląd — bez ręcznego dodawania, zmieniania i usuwania).
 
 **Decyzja właściciela (2026-12-19):** w rozwiniętym wierszu listy zleceń spedytor widzi też ręczne pola kosztowe (przebieg, hotel, autostrady, parking, dodatek do paliwa, inne) — świadoma zgoda. Nadal NIE wolno pokazywać wyliczonego zysku, marży ani żadnych sum/zestawień.
+
+## Spedytor a dokumenty pracowników (r218)
+Reguły w `DA_RULES` (index.html): IMI, świadectwo, karta kierowcy, dane podstawowe — bez ograniczeń; prawo jazdy i paszport/dowód — otwarcie z automatu, ale rejestrowane w tabeli `doc_access_log` (admin widzi historię w oknie kierowcy); umowy i urząd pracy — tylko informacja że są; zasady pobytu — dane tak, plik tylko gdy admin zaznaczy `sped_access.residence`; inne dokumenty — tylko gdy `sped_access.docs`; status — bez stawki i notatek. Gdy rejestr się nie zapisze, dostęp jest wstrzymany.

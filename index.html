@@ -2610,7 +2610,7 @@ const drvGpsStatus=(gpsMap,reg)=>{
   if(r.ignition)return{icon:'ti-key',color:'amber',text:'Postój, stacyjka włączona',loc:r.geolocation};
   return{icon:'ti-parking',color:'blue',text:'Postój, stacyjka wyłączona',loc:r.geolocation};
 };
-const DriverTiles=({viewOnly,rows,trips,fines,cfg,gpsMap,hasGps,eurRate,onOpen,onOpenChat,onGoGps,onGoTrip,onGoDriverTrips,onGoDriverFines})=>{
+const DriverTiles=({viewOnly,onOpenDocs,rows,trips,fines,cfg,gpsMap,hasGps,eurRate,onOpen,onOpenChat,onGoGps,onGoTrip,onGoDriverTrips,onGoDriverFines})=>{
   const P=k=>!(cfg&&cfg.parts&&cfg.parts[k]===false);
   const sorted=rows.slice().sort((a,b)=>((a.last_name||'')+(a.first_name||'')).localeCompare((b.last_name||'')+(b.first_name||''),'pl'));
   return<div data-testid="drv-tiles" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(250px,1fr))',gap:12}}>
@@ -2629,7 +2629,7 @@ const DriverTiles=({viewOnly,rows,trips,fines,cfg,gpsMap,hasGps,eurRate,onOpen,o
       const gps=P('gps')&&act&&act.status==='aktywny'?drvGpsStatus(gpsMap,act.vehicle_reg):null;
       return<div key={d0.id} data-testid="drv-tile" data-worst={worst||'ok'} style={{...C.card,marginBottom:0,textAlign:'center',padding:'16px 12px',position:'relative'}}>
         {onOpenChat&&<button data-testid="drv-chat" title={'Napisz do: '+nm} style={{...C.btn,position:'absolute',top:8,left:8,padding:'3px 7px',fontSize:13}} onClick={()=>onOpenChat(nm)}><i className="ti ti-message-circle"/></button>}
-        <div onClick={()=>{if(!viewOnly)onOpen(d0);}} style={{cursor:viewOnly?'default':'pointer'}} title={viewOnly?undefined:'Otwórz pełną kartę kierowcy'}>
+        <div data-testid="drv-tile-open" onClick={()=>{if(!viewOnly)onOpen(d0);else if(onOpenDocs)onOpenDocs(d0);}} style={{cursor:(viewOnly&&!onOpenDocs)?'default':'pointer'}} title={viewOnly?(onOpenDocs?'Dokumenty pracownika':undefined):'Otwórz pełną kartę kierowcy'}>
           <i className="ti ti-steering-wheel" style={{fontSize:26,color:'#178A5E'}}/>
           <div style={{fontSize:18,fontWeight:700,marginTop:4,letterSpacing:'.02em',color:'#185FA5',wordBreak:'break-word'}}>{nm}<DrvFlag c={d.country}/></div>
         </div>
@@ -3034,6 +3034,7 @@ const DriverWindow=({id,drivers,setDrivers,onClose,onDelete})=>{
         <div style={{fontSize:12,opacity:.75}}>{[d.country,stL,d.employment_start?'w firmie od '+d.employment_start:'',d.employment_end?'do '+d.employment_end:''].filter(Boolean).join(' · ')}{foreign?'':' · sekcje tylko dla kierowców spoza PL są ukryte'}</div>
         <button type="button" data-testid="drv-delete" style={{...C.btn,color:'#E5484D'}} onClick={()=>{if(confirm('Usunąć kierowcę '+nm+'?')){onDelete(raw);onClose();}}}><i className="ti ti-trash"/> Usuń kierowcę</button>
       </div>
+      <DrvSpedAdminBox raw={raw} setDrivers={setDrivers}/>
       <div data-testid="drv-sections" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(250px,1fr))',gap:12}}>
         {secs.map(s=>{const inf=drvSecInfo(s,d);const k=inf.st==='neutral'?null:DRV_ST[inf.st];
           const drop=(s.file||s.k==='labor'||s.k==='docs'||s.k==='imi')?dropZone(fl=>setSec({k:s.k,files:fl})):{};
@@ -3094,6 +3095,109 @@ const DrvCell=({d,col,r,c,onCommit,onNav,onPasteGrid})=>{
     <input ref={pickRef} type="date" tabIndex={-1} aria-hidden="true" onChange={e=>{if(e.target.value)commit(e.target.value);}}
       style={{position:'absolute',right:0,top:0,width:1,height:1,opacity:0,pointerEvents:'none',border:'none',padding:0}}/>
   </div>;
+};
+
+// ── Dostęp spedytora do dokumentów pracowników: reguły + rejestr otwarć (tabela doc_access_log) ──
+const DA_TABLE='doc_access_log';
+const daLogAdd=async e=>{try{const r=await fetch(`${SB_URL}/rest/v1/${DA_TABLE}`,{method:'POST',headers:{...SB_HEADERS,'Prefer':'return=minimal'},body:JSON.stringify({data:e})});return r.ok;}catch(x){return false;}};
+const daLogList=async id=>{const r=await fetch(`${SB_URL}/rest/v1/${DA_TABLE}?select=id,data,created_at&data->>driver_id=eq.${encodeURIComponent(id)}&order=created_at.desc&limit=200`,{headers:SB_HEADERS,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json();};
+const daFmt=iso=>{try{const d=new Date(iso);return d.toLocaleDateString('pl-PL')+' '+d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});}catch(e){return iso||'';}};
+// view = bez ograniczeń, logged = z rejestrem otwarć, locked = widać że jest, nie można wejść,
+// file = dane tak, plik tylko za zgodą, grant = całość tylko za zgodą, status = tylko status (bez stawki)
+const DA_RULES={basic:'view',license:'logged',ident:'logged',card:'view',cert:'view',imi:'view',contracts:'locked',labor:'locked',residence:'file',docs:'grant',other:'status'};
+const DrvSpedAdminBox=({raw,setDrivers})=>{
+  const acc=raw.sped_access||{};
+  const [log,setLog]=useState(null);const [err,setErr]=useState('');
+  useEffect(()=>{let live=true;daLogList(raw.id).then(r=>{if(live)setLog(r);}).catch(()=>{if(live)setErr('Rejestr otwarć niedostępny — utwórz w Supabase tabelę doc_access_log (SQL w opisie zmiany r218).');});return()=>{live=false;};},[raw.id]);
+  const set=(k,v)=>setDrivers(p=>p.map(x=>x.id===raw.id?{...x,sped_access:{...(x.sped_access||{}),[k]:v}}:x));
+  return<div data-testid="da-admin" style={{...C.card,marginBottom:12,padding:'10px 12px'}}>
+    <div style={{fontSize:12,fontWeight:600,marginBottom:6}}><i className="ti ti-eye-check"/> Dostęp spedytora do dokumentów tego pracownika</div>
+    <div style={{display:'flex',gap:18,flexWrap:'wrap',fontSize:12}}>
+      <label style={{display:'flex',gap:6,alignItems:'center'}}><input data-testid="da-res" type="checkbox" checked={!!acc.residence} onChange={e=>set('residence',e.target.checked)}/>Zasady pobytu: podgląd/pobranie dokumentu</label>
+      <label style={{display:'flex',gap:6,alignItems:'center'}}><input data-testid="da-docs" type="checkbox" checked={!!acc.docs} onChange={e=>set('docs',e.target.checked)}/>Inne dokumenty: pokaż</label>
+    </div>
+    <div style={{fontSize:10,opacity:.6,marginTop:4}}>Pozostałe zasady są stałe: IMI, świadectwo, karta kierowcy i dane podstawowe — bez ograniczeń; prawo jazdy i paszport/dowód — z rejestrem otwarć; umowa i urząd pracy — zablokowane; status — bez stawki.</div>
+    <div style={{fontSize:11,fontWeight:600,marginTop:8}}>Historia otwarć dokumentów przez spedytorów</div>
+    {err&&<div style={{fontSize:11,color:'#E5484D',marginTop:3}}>{err}</div>}
+    {!err&&log===null&&<div style={{fontSize:11,opacity:.6}}>Ładuję…</div>}
+    {log&&log.length===0&&<div style={{fontSize:11,opacity:.6}}>Brak otwarć.</div>}
+    {log&&log.length>0&&<div data-testid="da-log" style={{maxHeight:130,overflow:'auto',marginTop:3}}>{log.map(l=><div key={l.id} style={{fontSize:11,padding:'2px 0',borderBottom:'0.5px solid rgba(128,128,128,.2)'}}>{daFmt(l.data.at||l.created_at)} · <b style={{fontWeight:600}}>{l.data.by}</b> otworzył(a): {l.data.sec_label}</div>)}</div>}
+  </div>;
+};
+const DrvSpedWindow=({driver,me,onClose})=>{
+  const [d,setD]=useState(null);const [err,setErr]=useState('');
+  const [sec,setSec]=useState(null);       // otwarta sekcja
+  const [ask,setAsk]=useState(null);       // sekcja czekająca na potwierdzenie rejestracji
+  const [opened,setOpened]=useState({});   // k -> czas zarejestrowanego otwarcia
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>{let live=true;(async()=>{
+    let f=driver;if(hasHeavy(driver)){f=await tmHydrate('tm_drivers',driver);if(!f){if(live)setErr('Nie udało się pobrać dokumentów. Sprawdź połączenie.');return;}}
+    if(live)setD(drvNorm(f));})();return()=>{live=false;};},[]);
+  const nm=((driver.first_name||'')+' '+(driver.last_name||'')).trim();
+  const acc=(d&&d.sped_access)||{};
+  const foreign=d?drvIsForeign(d):false;
+  const secs=DRV_SECTIONS.filter(s=>!s.foreign||foreign);
+  const lbl=s=>s.k==='ident'&&d?(d.id_type==='paszport'?'Paszport':'Dowód osobisty'):s.l;
+  const present=s=>{if(!d)return false;if(s.k==='contracts')return (d.contracts||[]).length>0&&!!d.__hasContracts;if(s.k==='labor')return (d.labor_periods||[]).length>0;if(s.k==='docs')return (d.documents||[]).length>0;if(s.k==='imi')return (d.imi_documents||[]).length>0;if(s.file)return !!(d[s.file]||d[s.date]||d[s.num]);return true;};
+  const click=s=>{const r=DA_RULES[s.k];setErr('');
+    if(r==='locked')return;if(r==='grant'&&!acc.docs)return;
+    if(r==='logged'&&!opened[s.k]){setAsk(s);return;}
+    setSec(s.k);};
+  const confirmOpen=async()=>{const s=ask;setBusy(true);setErr('');
+    const at=new Date().toISOString();
+    const ok=await daLogAdd({driver_id:driver.id,driver_name:nm,sec:s.k,sec_label:lbl(s),by:me,at});
+    setBusy(false);
+    if(!ok){setErr('Nie udało się zarejestrować otwarcia — dostęp wstrzymany. Spróbuj ponownie lub skontaktuj się z administratorem.');return;}
+    setOpened(p=>({...p,[s.k]:at}));setAsk(null);setSec(s.k);};
+  const R=(l,v)=>v?<div style={{display:'flex',gap:8,fontSize:13,padding:'3px 0'}}><span style={{opacity:.6,minWidth:150}}>{l}</span><span style={{fontWeight:500,wordBreak:'break-word'}}>{v}</span></div>:null;
+  const F=(url,name)=>url?<FileCard url={url} name={name}/>:<div style={{fontSize:11,opacity:.6,marginTop:6}}>Brak skanu.</div>;
+  const view=k=>{
+    if(k==='basic')return<div>{R('Imię i nazwisko',nm)}{R('PESEL',d.pesel)}{R('Data urodzenia',d.birth_date)}{R('Kraj',d.country)}{R('Telefon',(d.phones||[]).filter(Boolean).join(', '))}{R('Adres',d.address)}</div>;
+    if(k==='license')return<div>{R('Numer',d.license_number)}{R('Kraj wydania',d.license_country)}{R('Data wydania',d.license_issue)}{R('Ważne do',d.license_expiry)}{F(d.license_pdf,d.license_pdf_name)}</div>;
+    if(k==='ident')return<div>{R('Rodzaj',d.id_type==='paszport'?'Paszport':'Dowód osobisty')}{R('Numer',d.id_number)}{R('Data wydania',d.id_issue)}{R('Ważne do',d.id_expiry)}{F(d.id_pdf,d.id_pdf_name)}</div>;
+    if(k==='card')return<div>{R('Numer karty',d.driver_card_number)}{R('Data wydania',d.driver_card_issue)}{R('Ważna do',d.driver_card_expiry)}{F(d.driver_card_pdf,d.driver_card_pdf_name)}</div>;
+    if(k==='cert')return<div>{R('Numer świadectwa',d.driver_certificate_number)}{R('Ważne do',d.driver_certificate_expiry)}{F(d.driver_certificate_pdf,d.driver_certificate_pdf_name)}</div>;
+    if(k==='imi'){const im=d.imi_documents||[];return<div>{im.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak dokumentów IMI.</div>}{im.map(x=><div key={x.id} style={{marginBottom:8}}>{R('Kraj',x.country)}{R('Ważne do',x.expiry)}{F(x.file_url,x.file_name)}</div>)}</div>;}
+    if(k==='residence'){const b=DRV_RES_BASIS.find(x=>x[0]===d.residence_basis);return<div>{R('Zasada pobytu',b?b[1]:d.residence_basis)}{R('Numer dokumentu',d.residence_number)}{R('Ważne do',d.residence_doc_expiry)}
+      {acc.residence?F(d.residence_pdf,d.residence_pdf_name):<div data-testid="da-res-locked" style={{marginTop:8,padding:10,borderRadius:8,border:'1px dashed rgba(128,128,128,.5)',fontSize:12}}><i className="ti ti-lock"/> Podgląd i pobranie dokumentu wymaga zgody administratora.</div>}</div>;}
+    if(k==='docs'){const dl=d.documents||[];return<div>{dl.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak plików.</div>}{dl.map((m,i)=><FileCard key={i} url={m.data} name={m.name} meta={m.uploaded}/>)}</div>;}
+    if(k==='other'){const stL={aktywny:'Aktywny',w_rekrutacji:'W rekrutacji',urlop:'Urlop',zwolnienie:'Zwolnienie',nieaktywny:'Nieaktywny'}[d.status||'aktywny']||d.status;return<div>{R('Status',stL)}{R('Stanowisko',d.position==='spedytor'?'Spedytor':'Kierowca')}</div>;}
+    return null;};
+  const tileInfo=s=>{const r=DA_RULES[s.k];
+    if(r==='locked')return{ic:'ti-lock',t:present(s)?'Dokument jest':'Brak dokumentu',sub:'Brak dostępu',dim:true};
+    if(r==='grant'&&!acc.docs)return{ic:'ti-lock',t:present(s)?((d.documents||[]).length+' plików'):'Brak plików',sub:'Dostęp nadaje administrator',dim:true};
+    if(r==='logged')return{ic:null,t:present(s)?(opened[s.k]?'Otwarto '+daFmt(opened[s.k]):'Dokument jest'):'Brak dokumentu',sub:'Otwarcie jest rejestrowane'};
+    if(r==='file')return{ic:null,t:drvSecInfo(s,d).big,sub:acc.residence?'Pełny dostęp':'Dokument za zgodą administratora'};
+    if(r==='status')return{ic:null,t:drvSecInfo(s,d).big,sub:'Bez stawki'};
+    return{ic:null,t:drvSecInfo(s,d).big,sub:(drvSecInfo(s,d).sub||[]).slice(0,1).join('')};
+  };
+  const cur=sec&&secs.find(x=>x.k===sec);
+  return<>
+    <Modal xl title={'Dokumenty: '+nm} onClose={onClose}>
+      {!d&&!err&&<div style={{fontSize:12,opacity:.7,padding:10}}>Ładuję…</div>}
+      {err&&<div data-testid="da-err" style={{fontSize:12,color:'#E5484D',marginBottom:8}}>{err}</div>}
+      {d&&<div data-testid="da-sections" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(230px,1fr))',gap:12}}>
+        {secs.map(s=>{const r=DA_RULES[s.k];const ti=tileInfo(s);const can=!ti.dim;
+          return<div key={s.k} data-testid={'da-tile-'+s.k} data-locked={can?'0':'1'} onClick={()=>click(s)} title={can?undefined:'Brak dostępu'} style={{...C.card,marginBottom:0,textAlign:'center',padding:'16px 12px',cursor:can?'pointer':'not-allowed',opacity:can?1:.55}}>
+            <i className={'ti '+s.icon} style={{fontSize:26,color:can?'#178A5E':'#888'}}/>
+            <div style={{fontSize:12,opacity:.75,marginTop:4}}>{lbl(s)}</div>
+            <div style={{fontSize:ti.t&&ti.t.length>16?14:18,fontWeight:700,marginTop:3,color:can?'#185FA5':'#888',wordBreak:'break-word'}}>{ti.ic&&<i className={'ti '+ti.ic} style={{marginRight:5}}/>}{ti.t}</div>
+            {ti.sub&&<div style={{fontSize:11,opacity:.7,marginTop:3}}>{r==='logged'&&<i className="ti ti-eye-check" style={{marginRight:3}}/>}{ti.sub}</div>}
+          </div>;})}
+      </div>}
+      <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btnP} onClick={onClose}>Zamknij</button></div>
+    </Modal>
+    {ask&&<Modal title={'Otwarcie: '+lbl(ask)} onClose={()=>{setAsk(null);setErr('');}}>
+      <div data-testid="da-ask" style={{fontSize:13,lineHeight:1.5}}><i className="ti ti-eye-check" style={{fontSize:20,color:'#185FA5'}}/> Dostęp do tego dokumentu zostanie nadany od razu, ale <b>otwarcie jest rejestrowane</b> (kto, kiedy, który dokument) i widoczne dla administratora.</div>
+      {err&&<div style={{fontSize:12,color:'#E5484D',marginTop:8}}>{err}</div>}
+      <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btn} onClick={()=>{setAsk(null);setErr('');}}>Anuluj</button><button type="button" data-testid="da-confirm" style={C.btnP} disabled={busy} onClick={confirmOpen}>{busy?'Rejestruję…':'Otwórz dokument'}</button></div>
+    </Modal>}
+    {cur&&d&&<Modal title={lbl(cur)+' — '+nm} onClose={()=>setSec(null)} wide>
+      {DA_RULES[cur.k]==='logged'&&opened[cur.k]&&<div data-testid="da-logged" style={{fontSize:11,color:'#185FA5',marginBottom:8}}><i className="ti ti-eye-check"/> Zarejestrowano otwarcie: {daFmt(opened[cur.k])} ({me})</div>}
+      <div data-testid={'da-view-'+cur.k}>{view(cur.k)}</div>
+      <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btnP} onClick={()=>setSec(null)}>Zamknij</button></div>
+    </Modal>}
+  </>;
 };
 const DriverGrid=({rows,setDrivers,onEdit,onDelete,onAdd})=>{
   const ref=useRef(null);
@@ -3156,8 +3260,9 @@ const DriverGrid=({rows,setDrivers,onEdit,onDelete,onAdd})=>{
     {imiOpen&&(()=>{const dd=rows.find(x=>x.id===imiOpen.id);return dd?<ImiQuickModal key={dd.id+(imiOpen.files?'f':'')} driver={dd} initialFiles={imiOpen.files} setDrivers={setDrivers} onClose={()=>setImiOpen(null)}/>:null;})()}
   </div>);
 };
-const Drivers=({db,restricted,nav,viewOnly})=>{
+const Drivers=({db,restricted,nav,viewOnly,meName})=>{
   const [drivers,setDrivers]=db.drivers;
+  const [spedDoc,setSpedDoc]=useState(null);
   const [modal,setModal]=useState(null);
   const [form,setForm]=useState({});
   const [docs,setDocs]=useState([]);
@@ -3284,7 +3389,8 @@ const Drivers=({db,restricted,nav,viewOnly})=>{
   if(viewOnly){
     return(<div>
       <h1 style={{fontSize:18,fontWeight:500,margin:'0 0 14px'}}>Kierowcy</h1>
-      <DriverTiles viewOnly rows={drivers.filter(drvIsActive)} cfg={{}} gpsMap={drvGpsMap} hasGps={!!drvGpsUrl} eurRate={drvEur} onOpenChat={nav&&nav.chat} onGoGps={nav&&nav.gps} trips={(db.trips||[[]])[0]} fines={(db.fines||[[]])[0]} onGoTrip={nav&&nav.trip} onGoDriverTrips={nav&&nav.driverTrips} onGoDriverFines={nav&&nav.driverFines} onOpen={()=>{}}/>
+      <DriverTiles viewOnly rows={drivers.filter(drvIsActive)} cfg={{}} gpsMap={drvGpsMap} hasGps={!!drvGpsUrl} eurRate={drvEur} onOpenChat={nav&&nav.chat} onGoGps={nav&&nav.gps} trips={(db.trips||[[]])[0]} fines={(db.fines||[[]])[0]} onGoTrip={nav&&nav.trip} onGoDriverTrips={nav&&nav.driverTrips} onGoDriverFines={nav&&nav.driverFines} onOpen={()=>{}} onOpenDocs={d=>setSpedDoc(d)}/>
+      {spedDoc&&<DrvSpedWindow driver={spedDoc} me={meName||'Spedytor'} onClose={()=>setSpedDoc(null)}/>}
     </div>);
   }
   if(restricted){
@@ -3349,7 +3455,7 @@ const Drivers=({db,restricted,nav,viewOnly})=>{
 };
 
 // KADRY (wrapper with sub-tabs: Kierowcy, Ewidencja wynagrodzeń)
-const Kadry=({db,userRole,nav,viewOnly})=>{
+const Kadry=({db,userRole,nav,viewOnly,meName})=>{
   const [tab,setTab]=usePS('L1518.tab','kierowcy');
   const restricted=userRole==='pracownik';
   return(<div>
@@ -3358,7 +3464,7 @@ const Kadry=({db,userRole,nav,viewOnly})=>{
         <button key={t.id} style={{...C.btn,...(tab===t.id?{background:'#F2F4F7',fontWeight:500}:{})}} onClick={()=>setTab(t.id)}><i className={`ti ${t.icon}`} style={{marginRight:5}}/>{t.label}</button>
       )}
     </div>}
-    {(restricted||tab==='kierowcy')&&<Drivers db={db} restricted={restricted} nav={nav} viewOnly={viewOnly}/>}
+    {(restricted||tab==='kierowcy')&&<Drivers db={db} restricted={restricted} nav={nav} viewOnly={viewOnly} meName={meName}/>}
     {!restricted&&tab==='payroll'&&<PayrollRecords db={db}/>}
   </div>);
 };
@@ -14234,7 +14340,7 @@ function App({linkUser}){
       const saved=sessionStorage.getItem('tm_restore_active');
       if(saved){sessionStorage.removeItem('tm_restore_active');return saved;}
     }catch{}
-    return __msgOnly?'komunikator':'dashboard';
+    return __msgOnly?'komunikator':(__dispToken?'orders':'dashboard');
   });
   const [sbStatus,setSbStatus]=useState('connecting');
   const [syncErrors,setSyncErrors]=useState([]);
@@ -14378,6 +14484,8 @@ function App({linkUser}){
   const [sideHidden,setSideHidden]=useLS('side.hidden',false);
   // konto spedytora: ma Kadry i tylko moduły z presetu (+komunikator) → widok ograniczony, BEZ zysków
   const spedLimited=!!currentUser&&currentUser.profile&&currentUser.profile.role!=='admin'&&(currentUser.profile.modules||[]).includes('kadry')&&(currentUser.profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator');
+  // spedytor: po wejściu w link / odświeżeniu zawsze startuje na Zleceniach (chyba że wrócił z „Odśwież dane z chmury”)
+  useEffect(()=>{if(spedLimited)setActive(a=>a==='dashboard'?'orders':a);},[spedLimited]);
   // CONDITIONAL RETURN ONLY AFTER ALL HOOKS
   if(!currentUser)return<LoginScreen onLogin={handleLogin}/>;
 
@@ -14417,7 +14525,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r217</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r218</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14486,7 +14594,7 @@ function App({linkUser}){
       </header>
       <div style={C.content} className="tm-content">
         {active==='dashboard'&&<Dashboard db={effectiveDb}/>}
-        {active==='kadry'&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
+        {active==='kadry'&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} meName={profile.full_name||''} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
         {active==='vehicles'&&<Vehicles db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
         {active==='repairs'&&<Repairs db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
