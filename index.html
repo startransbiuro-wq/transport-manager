@@ -2602,6 +2602,9 @@ const drvTripStats=(trip,eurRate)=>{
   const cons=dist&&dist>0?((parseFloat(trip.fuel_start)||0)+L-105)/dist*100:null;
   return{price,cons};
 };
+// auto na bazie (adres bazy z GPS)
+const atBase=loc=>/ko[sś]cieleczki\s*47\s*a/i.test(String(loc||''));
+const BaseTag=({loc})=>atBase(loc)?<span data-testid="at-base" title="Pojazd jest na bazie" style={{...bdg('green'),fontSize:9,padding:'1px 6px',marginLeft:6,fontWeight:700}}><i className="ti ti-home" style={{marginRight:2}}/>Na bazie</span>:null;
 const drvGpsStatus=(gpsMap,reg)=>{
   const g=gpsMap&&gpsMap[gpsNorm(reg)];const r=g&&g.raw;if(!r)return null;
   const speed=parseFloat(r.speed)||0;
@@ -2640,7 +2643,7 @@ const DriverTiles=({viewOnly,onOpenDocs,rows,trips,fines,cfg,gpsMap,hasGps,eurRa
         </div>:<div style={{padding:'9px 10px',borderRadius:10,border:'0.5px dashed rgba(128,128,128,.4)',fontSize:11,opacity:.55}}>brak bieżącego wyjazdu</div>}</div>}
         {P('gps')&&act&&act.status==='aktywny'&&<div data-testid="drv-gps" onClick={()=>onGoGps&&onGoGps(act.vehicle_reg)} title="Pokaż pojazd na mapie GPS" style={{cursor:onGoGps?'pointer':'default',marginTop:8,textAlign:'center'}}>
           {gps?<><span style={{...bdg(gps.color),fontSize:10,padding:'2px 8px'}}><i className={'ti '+gps.icon} style={{marginRight:4}}/>{gps.text}</span>
-            {gps.loc&&<div style={{fontSize:10,opacity:.75,marginTop:3}}><i className="ti ti-map-pin" style={{fontSize:11}}/> {gps.loc}</div>}</>
+            {gps.loc&&<div style={{fontSize:10,opacity:.75,marginTop:3}}><i className="ti ti-map-pin" style={{fontSize:11}}/> {gps.loc}<BaseTag loc={gps.loc}/></div>}</>
           :<div style={{fontSize:10,opacity:.5}}>{hasGps?'brak danych GPS pojazdu':'GPS nieskonfigurowany'}</div>}
         </div>}
         {P('stats')&&<div data-testid="drv-stats" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6,marginTop:10}}>
@@ -3697,7 +3700,8 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
   const [vSettings]=db.settings;
   const gpsUrl=((vSettings&&vSettings.gps_url)||'').trim();
   const gpsMap=useGpsMileage(gpsUrl);
-  const [vTripsAll]=db.trips;const [vFuelRecs]=db.fuel_records||[[]];
+  const [vTripsAll,setVTrips]=db.trips;const [vFuelRecs]=db.fuel_records||[[]];
+  const [tripEdit,setTripEdit]=useState(null); // {id,reg,driver,start,end}
   // Najnowszy znany przebieg auta: z tankowań kierowców (wyjazdy) i z rekordów paliwowych (DKV/autoryzacje)
   const fuelOdo=useMemo(()=>{
     const best={};
@@ -3847,6 +3851,13 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
   };
   return(<div>
     {!selId&&<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><h1 style={{fontSize:18,fontWeight:500,margin:0}}>Pojazdy</h1>{limited?<button data-testid="veh-notrip" style={C.btn} onClick={()=>setNoTripOpen(true)}><i className="ti ti-user-question"/> Kierowcy bez wyjazdu ({noTripDrivers.length})</button>:<button data-testid="veh-add" style={C.btnP} onClick={()=>{setForm({});setModal('add')}}><i className="ti ti-plus"/> Dodaj pojazd</button>}</div>}
+    {tripEdit&&<Modal fit title={'Wyjazd — '+tripEdit.reg} onClose={()=>setTripEdit(null)}>
+      <div style={{fontSize:12,marginBottom:10,opacity:.8}}>{tripEdit.driver||'bez kierowcy'} · start {tripEdit.start||'?'}</div>
+      <label style={C.lbl}>W trasie do (koniec wyjazdu)</label>
+      <input data-testid="trip-end-input" type="date" style={C.inp} value={tripEdit.end} onChange={e=>setTripEdit(p=>({...p,end:e.target.value}))}/>
+      <div style={{fontSize:10,opacity:.6,marginTop:6}}>Zmiana zapisze się w wyjeździe i będzie widoczna wszędzie, gdzie jest ta data.</div>
+      <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btn} onClick={()=>setTripEdit(null)}>Anuluj</button><button type="button" data-testid="trip-end-save" style={C.btnP} onClick={()=>{const te=tripEdit;setVTrips(p=>p.map(x=>x.id===te.id?{...x,end_date:te.end||'',end_date_edited_by:meName||'',end_date_edited_at:new Date().toISOString()}:x));setTripEdit(null);}}>Zapisz</button></div>
+    </Modal>}
     {regView&&(()=>{const vv=vehicles.find(x=>x.id===regView);return vv?<Modal fit wide title={'Dowód rejestracyjny — '+vv.registration} onClose={()=>setRegView(null)}>
       <div data-testid="regdoc-modal">{(vv.reg_docs||[]).map(d=><FileCard key={d.id} url={d.url||d.data} name={d.name}/>)}</div>
       <div style={{display:'flex',justifyContent:'flex-end',marginTop:12}}><button type="button" style={C.btnP} onClick={()=>setRegView(null)}>Zamknij</button></div>
@@ -3882,7 +3893,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
             const t=ti.t;const lab=ti.kind==='active'?'W trasie':ti.kind==='planned'?'Zaplanowany':'Ostatni wyjazd';
             return<div data-testid="veh-driver" style={{marginTop:8,fontSize:12}}>
               <div style={{fontWeight:600}}><i className="ti ti-user" style={{marginRight:4,fontSize:13,opacity:.7}}/>{limited&&t.driver_name?<span data-testid="veh-driver-link" title="Karta i dokumenty kierowcy" onClick={e=>{e.stopPropagation();setDrvOpen(t.driver_name);}} style={{cursor:'pointer',textDecoration:'underline',color:'#185FA5'}}>{t.driver_name}</span>:(t.driver_name||'bez kierowcy')}</div>
-              <div style={{fontSize:10,opacity:.7,marginTop:1}}><span style={{...bdg(ti.kind==='active'?'green':ti.kind==='planned'?'amber':'gray'),fontSize:9,padding:'0 5px',marginRight:5}}>{lab}</span>{t.start_date||'?'} → {t.end_date||(ti.kind==='done'?'?':'w trasie')}</div>
+              <div data-testid="veh-trip-dates" title="Kliknij, aby zmienić termin końca wyjazdu" onClick={e=>{e.stopPropagation();setTripEdit({id:t.id,reg:v.registration,driver:t.driver_name||'',start:t.start_date||'',end:t.end_date||''});}} style={{fontSize:10,opacity:.85,marginTop:1,cursor:'pointer',display:'inline-block',padding:'1px 6px',borderRadius:6,border:'0.5px dashed rgba(128,128,128,.5)'}}><span style={{...bdg(ti.kind==='active'?'green':ti.kind==='planned'?'amber':'gray'),fontSize:9,padding:'0 5px',marginRight:5}}>{lab}</span>{t.start_date||'?'} → {t.end_date||(ti.kind==='done'?'?':'w trasie')} <i className="ti ti-pencil" style={{fontSize:10,opacity:.6}}/></div>
             </div>;})()}
           <div data-testid="veh-odo" style={{marginTop:8,fontSize:15,fontWeight:600}}>
             <i className="ti ti-gauge" style={{fontSize:14,opacity:.7,marginRight:4}}/>{odo?fmtKm(odo)+' km':<span style={{color:'#888',fontWeight:400,fontSize:12}}>brak danych o przebiegu</span>}{odoBtn(v)}
@@ -3907,6 +3918,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
             return<div data-testid="veh-gps" data-k={st.k} title="Kliknij, aby zobaczyć auto na mapie GPS" onClick={e=>{e.stopPropagation();onGoToGps&&onGoToGps(v.registration);}} style={{cursor:onGoToGps?'pointer':'default',marginTop:10,paddingTop:8,borderTop:'0.5px solid rgba(128,128,128,.25)'}}>
               <span style={{...bdg(st.color),fontSize:10,padding:'2px 8px'}}><i className={'ti '+st.icon} style={{marginRight:4}}/>{st.text}</span>
               {st.loc&&<div style={{fontSize:9,opacity:.55,marginTop:3,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}} title={st.loc}><i className="ti ti-map-pin" style={{fontSize:10}}/> {st.loc}</div>}
+              {atBase(st.loc)&&<div style={{marginTop:4}}><BaseTag loc={st.loc}/></div>}
             </div>;})()}
         </div>;
       })}
@@ -12301,7 +12313,7 @@ const GpsMap=({db,onOpenChat})=>{
           {rows.map(v=>{const st=gpsState(v),d=driverOf(v);return<div key={v.id!=null?v.id:v.plate} data-testid="gps-row" onClick={()=>focus(v)} style={{...C.card,padding:'8px 10px',cursor:'pointer',borderLeft:`4px solid ${st.c}`}}>
             <div style={{display:'flex',justifyContent:'space-between',gap:6,fontSize:12,fontWeight:600}}><span>{v.plate}</span><span style={{color:st.c,fontWeight:600,fontSize:11}}>{st.k==='move'?v.speed+' km/h':st.t}</span></div>
             <div style={{fontSize:11,color:'#666'}}>{[v.make,v.model].filter(Boolean).join(' ')}{d?' · '+d:''}{d&&onOpenChat&&<button data-testid="gps-row-chat" title={'Napisz do: '+d} onClick={e=>{e.stopPropagation();onOpenChat(d);}} style={{...C.btn,padding:'1px 6px',marginLeft:6,fontSize:10}}><i className="ti ti-message-circle"/> Czat</button>}</div>
-            <div style={{fontSize:10,color:'#999'}}>{v.geolocation||''} · {gpsAgo(v.recordTimestamp)}</div>
+            <div style={{fontSize:10,color:'#999'}}>{v.geolocation||''} · {gpsAgo(v.recordTimestamp)}<BaseTag loc={v.geolocation}/></div>
           </div>;})}
           {rows.length===0&&<div style={{fontSize:11,color:'#aaa',textAlign:'center',padding:10}}>{list.length?'Brak pasujących pojazdów.':(loading?'Ładowanie…':'Brak danych.')}</div>}
         </div>
@@ -14570,7 +14582,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r229</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r230</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
