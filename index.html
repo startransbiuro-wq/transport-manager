@@ -3139,7 +3139,7 @@ const DrvSpedAdminBox=({raw,setDrivers})=>{
     {log&&log.length>0&&<div data-testid="da-log" style={{maxHeight:130,overflow:'auto',marginTop:3}}>{log.map(l=><div key={l.id} style={{fontSize:11,padding:'2px 0',borderBottom:'0.5px solid rgba(128,128,128,.2)'}}>{daFmt(l.data.at||l.created_at)} · <b style={{fontWeight:600}}>{l.data.by}</b> otworzył(a): {l.data.sec_label}</div>)}</div>}
   </div>;
 };
-const DrvSpedWindow=({driver,me,onClose})=>{
+const DrvSpedWindow=({driver,me,onClose,lead})=>{
   const [d,setD]=useState(null);const [err,setErr]=useState('');
   const [sec,setSec]=useState(null);       // otwarta sekcja
   const [ask,setAsk]=useState(null);       // sekcja czekająca na potwierdzenie rejestracji
@@ -3189,10 +3189,11 @@ const DrvSpedWindow=({driver,me,onClose})=>{
   };
   const cur=sec&&secs.find(x=>x.k===sec);
   return<>
-    <Modal xl fit title={'Dokumenty: '+nm} onClose={onClose}>
+    <Modal xl fit title={lead?nm:'Dokumenty: '+nm} onClose={onClose}>
       {!d&&!err&&<div style={{fontSize:12,opacity:.7,padding:10}}>Ładuję…</div>}
       {err&&<div data-testid="da-err" style={{fontSize:12,color:'#E5484D',marginBottom:8}}>{err}</div>}
       {d&&<div data-testid="da-sections" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(230px,1fr))',gap:12}}>
+        {lead&&<div data-testid="da-lead" style={{gridRow:'span 2'}}>{lead}</div>}
         {secs.map(s=>{const r=DA_RULES[s.k];const ti=tileInfo(s);const can=!ti.dim;
           return<div key={s.k} data-testid={'da-tile-'+s.k} data-locked={can?'0':'1'} onClick={()=>click(s)} title={can?undefined:'Brak dostępu'} style={{...C.card,marginBottom:0,textAlign:'center',padding:'16px 12px',cursor:can?'pointer':'not-allowed',opacity:can?1:.55}}>
             <i className={'ti '+s.icon} style={{fontSize:26,color:can?'#178A5E':'#888'}}/>
@@ -3405,7 +3406,7 @@ const Drivers=({db,restricted,nav,viewOnly,meName,only,embedded})=>{
   if(viewOnly){
     return(<div>
       {!embedded&&<h1 style={{fontSize:18,fontWeight:500,margin:'0 0 14px'}}>Kierowcy</h1>}
-      <DriverTiles viewOnly rows={drivers.filter(drvIsActive).filter(d=>!only||only(d))} cfg={{}} gpsMap={drvGpsMap} hasGps={!!drvGpsUrl} eurRate={drvEur} onOpenChat={nav&&nav.chat} onGoGps={nav&&nav.gps} trips={(db.trips||[[]])[0]} fines={(db.fines||[[]])[0]} onGoTrip={nav&&nav.trip} onGoDriverTrips={nav&&nav.driverTrips} onGoDriverFines={nav&&nav.driverFines} onOpen={()=>{}} onOpenDocs={d=>setSpedDoc(d)}/>
+      <DriverTiles viewOnly rows={drivers.filter(drvIsActive).filter(d=>!only||only(d))} cfg={{}} gpsMap={drvGpsMap} hasGps={!!drvGpsUrl} eurRate={drvEur} onOpenChat={nav&&nav.chat} onGoGps={nav&&nav.gps} trips={(db.trips||[[]])[0]} fines={(db.fines||[[]])[0]} onGoTrip={nav&&nav.trip} onGoDriverTrips={nav&&nav.driverTrips} onGoDriverFines={nav&&nav.driverFines} onOpen={()=>{}} onOpenDocs={embedded?undefined:(d=>setSpedDoc(d))}/>
       {spedDoc&&<DrvSpedWindow driver={spedDoc} me={meName||'Spedytor'} onClose={()=>setSpedDoc(null)}/>}
     </div>);
   }
@@ -3849,9 +3850,9 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
       {noTripDrivers.length===0&&<div style={{fontSize:12,opacity:.6}}>Każdy aktywny kierowca ma wyjazd.</div>}
       <div data-testid="notrip-list" style={{display:'flex',flexDirection:'column',gap:6}}>{noTripDrivers.map(d=>{const nm=((d.first_name||'')+' '+(d.last_name||'')).trim();return<button key={d.id} type="button" data-testid="notrip-item" style={{...C.btn,justifyContent:'flex-start',textAlign:'left',padding:'8px 12px',fontSize:13}} onClick={()=>{setNoTripOpen(false);setDrvOpen(nm);}}><i className="ti ti-user"/> {nm}</button>;})}</div>
     </Modal>}
-    {limited&&drvOpen&&<Modal xl fit title={drvOpen} onClose={()=>setDrvOpen(null)}>
-      <Drivers embedded viewOnly db={db} meName={meName} nav={{chat:onOpenChat,gps:onGoToGps}} only={d=>((d.first_name||'')+' '+(d.last_name||'')).trim()===drvOpen}/>
-    </Modal>}
+    {limited&&drvOpen&&(()=>{const dd=((db.drivers&&db.drivers[0])||[]).find(d=>((d.first_name||'')+' '+(d.last_name||'')).trim()===drvOpen);
+      return dd?<DrvSpedWindow driver={dd} me={meName||'Spedytor'} onClose={()=>setDrvOpen(null)} lead={<Drivers embedded viewOnly db={db} meName={meName} nav={{chat:onOpenChat,gps:onGoToGps}} only={d=>d.id===dd.id}/>}/>
+      :<Modal fit title={drvOpen} onClose={()=>setDrvOpen(null)}><div style={{fontSize:12,opacity:.7}}>Brak tego kierowcy w bazie.</div></Modal>;})()}
     {!selId&&<div data-testid="veh-grid" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(250px,1fr))',gap:12}}>
       {vehicles.slice().sort((a,b)=>(a.registration||'').localeCompare(b.registration||'')).map(v=>{
         const vi=getI(v.registration);const {oc,ac,tech}=insCoverage(vi);
@@ -14556,7 +14557,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r225</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r226</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
