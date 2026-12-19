@@ -14771,7 +14771,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r247</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r248</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15205,7 +15205,7 @@ const MechanicPortal=({token})=>{
           const onBase=!!baseMap[gpsNorm(v.registration)];
           const insDays=exp=>{if(!exp)return null;const d=Math.ceil((new Date(exp+'T00:00:00')-new Date(today()+'T00:00:00'))/864e5);return d<0?{l:'Wygasłe',c:'red'}:d<=7?{l:d+'d',c:'red'}:d<=30?{l:d+'d',c:'amber'}:{l:'OK',c:'green'};};
           const nd=(v.reg_docs||[]).length;
-          return<div key={v.id||v.registration} data-testid="mech-tile" data-base={onBase?'1':'0'} onClick={()=>{setSelVeh(v);setTab('naprawy');setSelTripId(null);}} style={{background:'#FEFEFE',color:'#1a2230',borderRadius:16,padding:'16px 12px',textAlign:'center',cursor:'pointer',boxShadow:'0 1px 3px rgba(0,0,0,.08)',display:'flex',flexDirection:'column',...(onBase?{border:'1.5px solid rgba(63,178,127,.55)',boxShadow:'0 0 0 3px rgba(63,178,127,.12)'}:{border:'1.5px solid transparent'})}}>
+          return<div key={v.id||v.registration} data-testid="mech-tile" data-base={onBase?'1':'0'} onClick={()=>{setSelVeh(v);setTab('naprawy');setSelTripId(null);}} style={{...C.card,color:'var(--tx,#fff)',marginBottom:0,textAlign:'center',cursor:'pointer',padding:'16px 12px',display:'flex',flexDirection:'column',...(onBase?{border:'1.5px solid rgba(63,178,127,.5)',boxShadow:'0 0 0 3px rgba(63,178,127,.10)'}:null)}}>
             <i className="ti ti-truck" style={{fontSize:26,color:'#178A5E'}}/>
             <div style={{fontSize:20,fontWeight:700,marginTop:4,letterSpacing:'.03em',color:'#185FA5'}}>{v.registration}</div>
             <div style={{fontSize:11,color:'#888',marginTop:2}}>{[v.brand,v.model].filter(Boolean).join(' ')||'–'}{v.year?' · '+v.year:''}</div>
@@ -15232,7 +15232,7 @@ const MechanicPortal=({token})=>{
               setSelVeh(v);setSelTripId(null);setNewRepair(null);setEditRepair(null);
               if(act){setTab('wyjazdy');setSelTripId(act.id);setTripTab('dane');setFields({});setWizard(null);}
               else{setTab('wyjazdy');setNewTrip({start_date:today(),driver_name:'',mileage_start:'',fuel_start:''});}
-            }} style={{...(act?{...C.btn,color:'#A32D2D',borderColor:'#F09595',background:'#FEFEFE'}:C.btnP),width:'100%',justifyContent:'center',marginTop:10,padding:'11px',fontSize:14,fontWeight:700}}>
+            }} style={{...(act?{...C.btn,color:'#F09595',borderColor:'#F09595'}:C.btnP),width:'100%',justifyContent:'center',marginTop:10,padding:'11px',fontSize:14,fontWeight:700}}>
               <i className={'ti '+(act?'ti-flag-check':'ti-player-play')}/> {act?'Zakończ / edytuj wyjazd':'Rozpocznij wyjazd'}
             </button>
           </div>;
