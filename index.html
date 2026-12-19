@@ -399,6 +399,11 @@ const makeApi=cfg=>{
       const r=await fetch(`${rest}msg_messages?on_conflict=client_id`,{method:'POST',headers:{...H,'Prefer':'resolution=ignore-duplicates,return=representation'},body:JSON.stringify(row)});
       const rows=await j(r);return rows&&rows[0]||null;
     },
+    // usuwanie wiadomości (tylko administrator) — wymaga polityki DELETE w Supabase (regulaminy_tabele.sql)
+    async del(id){
+      const r=await fetch(`${rest}msg_messages?id=eq.${enc(id)}`,{method:'DELETE',headers:{...H,'Prefer':'return=representation'}});
+      const rows=await j(r);if(!rows||!rows.length)throw new Error('Baza nie pozwala usuwać wiadomości (brak polityki DELETE na msg_messages).');
+    },
     async byClientId(cid){
       const rows=await j(await fetch(`${rest}msg_messages?select=${MSG_COLS}&client_id=eq.${enc(cid)}`,{headers:H}));return rows&&rows[0]||null;
     },
@@ -588,6 +593,7 @@ const Bubble=({m,mine,showName,status,api,loadedSet,markLoaded,blobUrls,onRetry,
         ?<><div data-testid="msg-tr" style={{whiteSpace:'pre-wrap'}}>{trText}</div><div data-testid="msg-orig" lang={meta.lang} style={{whiteSpace:'pre-wrap',fontSize:12,color:K.sub,borderTop:'1px solid var(--m-line,rgba(0,0,0,0.10))',marginTop:4,paddingTop:3}}>🌐 {m.body}</div></>
         :<div style={{whiteSpace:'pre-wrap'}}>{m.body}</div>)}
       <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:3,fontSize:10.5,color:K.sub,marginTop:1}}>
+        {cfg&&cfg.canDelete&&m.id&&<button data-testid="msg-del" title="Usuń wiadomość (administrator)" onClick={async()=>{if(!confirm('Usunąć tę wiadomość u wszystkich?'))return;try{await api.del(m.id);window.dispatchEvent(new CustomEvent('starmsg:deleted',{detail:{id:m.id}}));}catch(e){alert('Nie udało się usunąć: '+e.message);}}} style={{background:'none',border:'none',color:'#C0392B',fontSize:11,cursor:'pointer',padding:'0 2px',opacity:.75}}>🗑</button>}
         {status==='failed'&&<button onClick={onRetry} style={{background:'none',border:'none',color:'#C0392B',fontSize:11,fontWeight:700,cursor:'pointer',padding:0}}>Nie wysłano — ponów</button>}
         <span>{fmtTime(m.created_at)}</span>{mine&&<Ticks status={status}/>}
       </div>
@@ -912,7 +918,8 @@ function useThreadStore(cfg,api,thread,threadName,active,rtStatus,peerReadAt,tic
   const markLoaded=useCallback(m=>{const k=m.id||m.client_id;if(!loaded.current.has(k)){loaded.current.add(k);lsSet('loaded',[...loaded.current].slice(-300));}},[]);
 
   const receive=useCallback(row=>{if(row&&row.id&&!ids.current.has(row.id))merge([row],row.thread_id);},[merge]);
-  return{receive,messages,hasMore,loadingOlder,loadOlder,sendText,sendImage,sendLocation,sendRoute,sendParcel,retry,otherReadAt:peerReadAt,blobUrls:blobs.current,loadedSet:loaded.current,markLoaded,status:rtStatus};
+  const removeMsg=useCallback(id=>{setMessages(p=>{const n=p.filter(m=>m.id!==id);return n.length===p.length?p:n;});},[]);
+  return{receive,removeMsg,messages,hasMore,loadingOlder,loadOlder,sendText,sendImage,sendLocation,sendRoute,sendParcel,retry,otherReadAt:peerReadAt,blobUrls:blobs.current,loadedSet:loaded.current,markLoaded,status:rtStatus};
 }
 
 /* ───────────────────────── Host: połączenie + interfejs ───────────────────────── */
@@ -989,6 +996,7 @@ const Host=({config:cfg,visible=true,onUnread,style,onOpenChange})=>{
     const f=isDriver?`thread_id=eq.${myKey}`:null;
     const subs=[
       {event:'INSERT',schema:'public',table:'msg_messages',...(f?{filter:f}:{})},
+      {event:'DELETE',schema:'public',table:'msg_messages'},
       {event:'*',schema:'public',table:'msg_threads',...(isDriver?{filter:`thread_id=eq.${myKey}`}:{})},
     ];
     let failCount=0;
@@ -1002,6 +1010,7 @@ const Host=({config:cfg,visible=true,onUnread,style,onOpenChange})=>{
         if(!d||!d.record)return;
         if(d.table==='msg_threads'&&d.type!=='DELETE')applyThreads([d.record],true);
         else if(d.table==='msg_messages'&&d.type==='INSERT')window.dispatchEvent(new CustomEvent('starmsg:incoming',{detail:d.record}));
+        else if(d.table==='msg_messages'&&d.type==='DELETE'&&d.old_record&&d.old_record.id!=null)window.dispatchEvent(new CustomEvent('starmsg:deleted',{detail:{id:d.old_record.id}}));
       },
     });
     const wake=()=>{if(document.visibilityState==='visible'){rt.nudge();refreshThreads();setTick(t=>t+1);}};
@@ -1026,6 +1035,8 @@ const Host=({config:cfg,visible=true,onUnread,style,onOpenChange})=>{
 
   // wiadomość przychodząca w otwartym wątku (realtime INSERT)
   const receiveRef=useRef(null);receiveRef.current=store.receive;
+  const removeRef=useRef(null);removeRef.current=store.removeMsg;
+  useEffect(()=>{const on=e=>{const id=e.detail&&e.detail.id;if(id!=null)removeRef.current&&removeRef.current(id);};window.addEventListener('starmsg:deleted',on);return()=>window.removeEventListener('starmsg:deleted',on);},[]);
   useEffect(()=>{
     const on=e=>{const r=e.detail;if(r&&r.thread_id===thread)receiveRef.current&&receiveRef.current(r);};
     window.addEventListener('starmsg:incoming',on);return()=>window.removeEventListener('starmsg:incoming',on);
@@ -1063,6 +1074,11 @@ const Host=({config:cfg,visible=true,onUnread,style,onOpenChange})=>{
     arr.sort((a,b)=>{const ta=a.row?ts(a.row.last_at):0,tb=b.row?ts(b.row.last_at):0;return tb-ta||a.name.localeCompare(b.name,'pl');});
     return arr;
   },[isDriver,cfg.contacts,threads,search]);
+  // na liście tylko kierowcy w trasie (+ z nieprzeczytanymi i otwarty wątek); reszta pod przyciskiem „Więcej”
+  const [showMore,setShowMore]=useState(false);
+  const inRoute=cfg.activeKeys?new Set(cfg.activeKeys):null;
+  const isMain=x=>!inRoute||!!norm(search)||inRoute.has(x.key)||x.key===activeKey||(x.row&&(x.row[unreadField]||0)>0);
+  const mainList=list.filter(isMain),restList=list.filter(x=>!isMain(x));
   if(!visible)return null;
   const wrap={height:'100%',display:'flex',flexDirection:'column',minHeight:0,...style};
 
@@ -1087,7 +1103,8 @@ const Host=({config:cfg,visible=true,onUnread,style,onOpenChange})=>{
         </div>
         <div style={{flex:1,overflowY:'auto'}} data-testid="thread-list">
           {list.length===0&&<div style={{padding:20,fontSize:13,color:K.sub,textAlign:'center'}}>Brak kierowców.</div>}
-          {list.map(x=>{const un=x.row?(x.row[unreadField]||0):0;const act=x.key===activeKey;
+          {list.length>0&&mainList.length===0&&<div style={{padding:'14px 12px 4px',fontSize:12,color:K.sub,textAlign:'center'}}>Nikt nie jest teraz w trasie.</div>}
+          {(showMore?[...mainList,...restList]:mainList).map(x=>{const un=x.row?(x.row[unreadField]||0):0;const act=x.key===activeKey;
             return(<div key={x.key} onClick={()=>setActiveKey(x.key)} data-testid="thread-item" style={{display:'flex',gap:10,padding:'10px 12px',cursor:'pointer',alignItems:'center',background:act?'var(--m-surface2,#F0F2F5)':'var(--m-surface,#fff)',borderBottom:'1px solid var(--m-line,#F3F4F6)'}}>
               <div style={S.avatar(44)}>{initials(x.name)}</div>
               <div style={{flex:1,minWidth:0}}>
@@ -1095,6 +1112,7 @@ const Host=({config:cfg,visible=true,onUnread,style,onOpenChange})=>{
                 <div style={{display:'flex',justifyContent:'space-between',gap:6,alignItems:'center'}}><span style={{fontSize:12.5,color:K.sub,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',fontWeight:un?600:400}}>{x.row?((x.row.last_role==='dispatcher'?'Ty: ':'')+(x.row.last_body||'')):'Brak wiadomości'}</span>{un>0&&<span style={S.badge}>{un>99?'99+':un}</span>}</div>
               </div>
             </div>);})}
+          {restList.length>0&&<button type="button" data-testid="thread-more" onClick={()=>setShowMore(p=>!p)} style={{width:'100%',padding:'12px',border:'none',borderTop:'1px solid '+K.line,background:'transparent',cursor:'pointer',fontSize:13,fontWeight:600,color:K.blue}}>{showMore?'Mniej':'Więcej ('+restList.length+')'}</button>}
         </div>
       </div>}
       {showChat&&<div style={{flex:1,minWidth:0,minHeight:0}}>
@@ -1631,10 +1649,11 @@ const MOD_TABLES={
   trips:['tm_trips','tm_drivers','tm_vehicles','tm_fines','tm_fuel_records'],
   fines:['tm_fines','tm_drivers','tm_vehicles'],
   tachografy:['tm_tacho_downloads','tm_tacho_files','tm_drivers','tm_vehicles'],
-  komunikator:['tm_drivers','tm_vehicles'],
+  komunikator:['tm_drivers','tm_vehicles','tm_trips'],
   gps:['tm_trips','tm_vehicles','tm_drivers'],
   fuelplanning:['tm_fuel_planning','tm_drivers','tm_trips','tm_vehicles'],
   settings:['tm_trips'],
+  regulations:['tm_drivers'],
 };
 const useStore=(key,init)=>{
   const sbTable=SB_TABLE[key];
@@ -5822,20 +5841,21 @@ const OrdersListLimited=({db})=>{
     </div>
     <div style={{...C.card,overflowX:'auto'}}>
       <table style={{width:'100%',borderCollapse:'collapse'}}>
-        <thead><tr>{['Nr zlecenia','Fracht','Załadunek','Rozładunek','Pojazd / kierowca','Zlecenie PDF','Faktura','Nadpłata','Uwagi'].map(h=>{
-          return<th key={h} style={{...C.th,padding:'9px 11px',whiteSpace:'nowrap',textAlign:'left'}}>{h}{h==='Rozładunek'&&<button type="button" data-testid="ol-addr-all" onClick={()=>{setShowAll(v=>!v);setOpenRows({});}} title={(showAll?'Ukryj adresy':'Pokaż adresy załadunku i rozładunku')+' we wszystkich zleceniach'} style={{...C.btn,marginLeft:6,padding:'1px 5px',fontSize:13,verticalAlign:'middle',color:showAll?'#4C9AFF':'inherit',background:showAll?'rgba(76,154,255,.18)':undefined}}><i className={'ti '+(showAll?'ti-home-up':'ti-home-down')}/></button>}</th>;})}</tr></thead>
+        <thead><tr>{['Nr zlecenia','Fracht','Załadunek','Rozładunek','Pojazd / kierowca','Zlecenie PDF','Faktura','Nadpłata','Uwagi',''].map((h,hi)=>{
+          if(hi===9)return<th key="tg" style={{...C.th,padding:'9px 8px',width:34,textAlign:'right'}}><button type="button" data-testid="ol-addr-all" onClick={()=>{setShowAll(v=>!v);setOpenRows({});}} title={(showAll?'Zwiń adresy':'Rozwiń adresy załadunku i rozładunku')+' we wszystkich zleceniach'} style={{...C.btn,padding:'1px 6px',fontSize:14,lineHeight:1,color:showAll?'#4C9AFF':'inherit',background:showAll?'rgba(76,154,255,.18)':undefined}}><i className="ti ti-chevron-down" style={{display:'inline-block',transition:'transform .15s',transform:showAll?'rotate(180deg)':'none'}}/></button></th>;
+          return<th key={h} style={{...C.th,padding:'9px 11px',whiteSpace:'nowrap',textAlign:'left'}}>{h}</th>;})}</tr></thead>
         <tbody>{rows.map(o=>{const li=invForOrder(o,invoices||[]);const exp=!!(showAll||openRows[o.id]);const rs=exp?2:1;return<React.Fragment key={o.id}><tr data-testid="ol-row" className={exp?'ol-joined':''} style={exp?{height:1}:undefined}>
           <td rowSpan={rs} style={{...C.td,padding:'9px 11px',verticalAlign:'top',fontFamily:'monospace',fontSize:11,whiteSpace:'nowrap'}}>{o.order_number||o.number||'–'}{(()=>{const li=invForOrder(o,invoices||[]);return li&&li.delivery_date?<span data-testid="ol-docs" title={'Dokumenty doręczono: '+li.delivery_date} style={{display:'inline-block',width:9,height:9,borderRadius:'50%',background:'#EF9F27',marginLeft:7,verticalAlign:'middle',cursor:'help',boxShadow:'0 0 0 2px rgba(239,159,39,.25)'}}/>:null;})()}</td>
           <td rowSpan={rs} data-testid="ol-freight" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'nowrap',fontWeight:500}}>{ovpNum(o.rate)?`${ovpNum(o.rate).toFixed(2)} ${OVP_SYM[o.currency||'EUR']||o.currency||'€'}`:<span style={{opacity:.5}}>–</span>}</td>
           <td rowSpan={rs} style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:150,maxWidth:210}}><div style={{fontWeight:500,whiteSpace:'nowrap'}}>{o.load_date||'–'}</div>{(showAll||openRows[o.id])&&<AddrLinks compact text={o.load_address}/>}</td>
-          <td rowSpan={rs} style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:150,maxWidth:210}}><div style={{fontWeight:500,whiteSpace:'nowrap',display:'flex',alignItems:'center',gap:6}}>{o.unload_date||'–'}{(o.load_address||o.unload_address)&&!showAll&&<button type="button" data-testid="ol-row-toggle" onClick={()=>setOpenRows(p=>({...p,[o.id]:!p[o.id]}))} title={openRows[o.id]?'Ukryj adresy tego zlecenia':'Pokaż adresy tego zlecenia'} style={{...C.btn,padding:'0 4px',lineHeight:1,fontSize:12,border:'none',background:'transparent',color:'#4C9AFF'}}><i className="ti ti-chevron-down" style={{display:'inline-block',transition:'transform .15s',transform:openRows[o.id]?'rotate(180deg)':'none'}}/></button>}</div>{(showAll||openRows[o.id])&&<AddrLinks compact text={o.unload_address}/>}</td>
+          <td rowSpan={rs} style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:150,maxWidth:210}}><div style={{fontWeight:500,whiteSpace:'nowrap',display:'flex',alignItems:'center',gap:6}}>{o.unload_date||'–'}</div>{(showAll||openRows[o.id])&&<AddrLinks compact text={o.unload_address}/>}</td>
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'nowrap'}}><div style={{fontWeight:500}}>{o.vehicle_reg||'–'}</div><div style={{fontSize:11,opacity:.75,marginTop:2}}>{o.driver_name||'–'}</div></td>
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top'}}>{o.order_pdf_page1?<button type="button" data-testid="ol-pdf" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} title="Podgląd zlecenia (1. strona)" onClick={()=>setPdfPreview({img:o.order_pdf_page1,name:o.order_pdf_name||o.order_number})}><i className="ti ti-file-type-pdf"/></button>:<span style={{opacity:.4}}>–</span>}</td>
           <td style={{...C.td,padding:'9px 11px',verticalAlign:'top'}}>{li?<span style={{display:'inline-flex',alignItems:'center',gap:5,whiteSpace:'nowrap'}}><span style={{fontFamily:'monospace',fontSize:11,color:'#3B6D11'}}>{li.number}</span><button type="button" data-testid="ol-inv" title="Podgląd faktury" style={{...C.btn,padding:'2px 6px',color:'#185FA5'}} onClick={()=>openPrev(li.id)}><i className="ti ti-eye"/></button></span>:<span style={{opacity:.5,fontSize:11}}>brak faktury</span>}</td>
           
           <td data-testid="ol-ovp" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'nowrap'}}>{(()=>{const a=ovpNum(o.overpay);return a?<span style={{fontWeight:600,color:a>0?'#4C9AFF':'#E24B4A'}}>{ovpFmt(a)} {OVP_SYM[o.currency||'EUR']||o.currency||'€'}</span>:<span style={{opacity:.5}}>–</span>;})()}</td>
           <td data-testid="ol-notes" style={{...C.td,padding:'9px 11px',verticalAlign:'top',whiteSpace:'normal',minWidth:170,maxWidth:260,fontSize:11,lineHeight:1.4}}>{o.manual_notes?<div style={{fontWeight:500}}>{o.manual_notes}</div>:<span style={{opacity:.5}}>–</span>}</td>
-          
+          <td rowSpan={rs} style={{...C.td,padding:'9px 8px',verticalAlign:'top',textAlign:'right',width:34}}>{(o.load_address||o.unload_address)&&!showAll&&<button type="button" data-testid="ol-row-toggle" onClick={()=>setOpenRows(p=>({...p,[o.id]:!p[o.id]}))} title={openRows[o.id]?'Zwiń zlecenie':'Rozwiń zlecenie (adresy i koszty)'} style={{...C.btn,padding:'1px 6px',lineHeight:1,fontSize:14,color:'#4C9AFF'}}><i className="ti ti-chevron-down" style={{display:'inline-block',transition:'transform .15s',transform:openRows[o.id]?'rotate(180deg)':'none'}}/></button>}</td>
         </tr>{exp&&(()=>{
           const sym=OVP_SYM[o.currency||'EUR']||o.currency||'€';
           const items=[['Przebieg',o.kilometers,'km'],['Hotel',o.rate_hotel,sym],['Autostrady',o.rate_highway,sym],['Parking',o.rate_parking,sym],['Dodatek do paliwa',o.rate_fuel_add,sym],['Inne',o.rate_other,sym]];
@@ -11999,6 +12019,7 @@ const LoadPlanner=()=>{
 };
 const DispatchHub=props=>{
   const [tab,setTab]=useLS('lp.tab','dispatch');
+  if(props.limited)return<LoadPlanner/>; // spedytor: tylko planer załadunku (bez planu tras)
   return<div>
     <div style={{display:'flex',gap:6,marginBottom:10}}>
       <button type="button" data-testid="hub-dispatch" style={{...(tab!=='load'?C.btnP:C.btn),fontSize:12}} onClick={()=>setTab('dispatch')}><i className="ti ti-route"/> Plan tras</button>
@@ -12261,10 +12282,13 @@ const GpsMap=({db,onOpenChat})=>{
       const id=String(v.id!=null?v.id:v.plate);seen[id]=1;
       const st=gpsState(v);
       const drv=driverOf(v);
+      // dodatkowa linia na etykiecie: prędkość w ruchu, a na postoju — od jak dawna stoi
+      const iv=v.ignitionChangeInterval?String(v.ignitionChangeInterval):'';
+      const sub=st.k==='move'?Math.round(Number(v.speed)||0)+' km/h':st.k==='offline'?('Offline'+(v.offlineDuration?' · '+v.offlineDuration:'')):st.k==='idle'?('Postój'+(iv?' od '+iv:'')+' · zapłon wł.'):('Postój'+(iv?' od '+iv:''));
       const arrow=st.k==='move'?`<span style="display:inline-block;transform:rotate(${(Number(v.angle)||0)-90}deg);margin-right:3px">➤</span>`:'';
-      const html=`<div style="position:relative;display:block;width:max-content;transform:translate(-50%,-100%)"><div style="display:block;width:max-content;background:${st.c};color:#fff;font:700 15px/1.1 system-ui,sans-serif;letter-spacing:.4px;padding:5px 10px;border-radius:8px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.4);border:2px solid #fff;text-align:center"><div>${arrow}${gpsEsc(v.plate)}</div>${drv?`<div style="font:600 12px/1.2 system-ui,sans-serif;letter-spacing:0;margin-top:3px;padding-top:3px;border-top:1px solid rgba(255,255,255,.45);opacity:.96">${gpsEsc(drv)}</div>`:''}</div><div style="width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:9px solid ${st.c};margin:-1px auto 0;filter:drop-shadow(0 2px 1px rgba(0,0,0,.3))"></div></div>`;
+      const html=`<div style="position:relative;display:block;width:max-content;transform:translate(-50%,-100%)"><div style="display:block;width:max-content;background:${st.c};color:#fff;font:700 15px/1.1 system-ui,sans-serif;letter-spacing:.4px;padding:5px 10px;border-radius:8px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.4);border:2px solid #fff;text-align:center"><div>${arrow}${gpsEsc(v.plate)}</div>${drv?`<div style="font:600 12px/1.2 system-ui,sans-serif;letter-spacing:0;margin-top:3px;padding-top:3px;border-top:1px solid rgba(255,255,255,.45);opacity:.96">${gpsEsc(drv)}</div>`:''}<div style="font:700 12px/1.2 system-ui,sans-serif;letter-spacing:0;margin-top:3px;padding-top:3px;border-top:1px solid rgba(255,255,255,.45)">${gpsEsc(sub)}</div></div><div style="width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:9px solid ${st.c};margin:-1px auto 0;filter:drop-shadow(0 2px 1px rgba(0,0,0,.3))"></div></div>`;
       const icon=L.divIcon({className:'',html,iconSize:[0,0]});
-      const pop=`<div style="font:12px/1.5 system-ui,sans-serif;min-width:170px"><b>${gpsEsc(v.plate)}</b> ${gpsEsc(v.make||'')} ${gpsEsc(v.model||'')}<br><span style="color:${st.c};font-weight:600">${gpsEsc(st.t)}</span>${st.k==='move'?' · '+gpsEsc(v.speed)+' km/h':''}<br>${gpsEsc(v.geolocation||'')}<br>${drv?'Kierowca: '+gpsEsc(drv)+'<br>':''}Odczyt: ${gpsEsc(gpsAgo(v.recordTimestamp))}<br><a href="https://www.google.com/maps?q=${v.latitude},${v.longitude}" target="_blank" rel="noopener">Otwórz w Google Maps</a></div>`;
+      const pop=`<div style="font:12px/1.5 system-ui,sans-serif;min-width:170px"><b>${gpsEsc(v.plate)}</b> ${gpsEsc(v.make||'')} ${gpsEsc(v.model||'')}<br><span style="color:${st.c};font-weight:600">${gpsEsc(st.t)}</span>${st.k==='move'?' · '+gpsEsc(v.speed)+' km/h':''}${st.k!=='move'&&iv?' · od '+gpsEsc(iv):''}<br>${gpsEsc(v.geolocation||'')}<br>${drv?'Kierowca: '+gpsEsc(drv)+'<br>':''}Odczyt: ${gpsEsc(gpsAgo(v.recordTimestamp))}<br><a href="https://www.google.com/maps?q=${v.latitude},${v.longitude}" target="_blank" rel="noopener">Otwórz w Google Maps</a></div>`;
       let mk=markers.current[id];pops.current[id]=pop;
       if(!mk){mk=L.marker([v.latitude,v.longitude],{icon}).addTo(m);mk.on('click',()=>clickRef.current&&clickRef.current(id));markers.current[id]=mk;}
       else{mk.setLatLng([v.latitude,v.longitude]);mk.setIcon(icon);}
@@ -13442,6 +13466,7 @@ const MODS=[
   {id:'paczkomaty',label:'Paczkomaty',short:'Paczki',icon:'ti-package',mobile:true},
   {id:'gps',label:'GPS',short:'GPS',icon:'ti-map-2',mobile:true},
   {id:'fuelplanning',label:'Planowanie tankowania',short:'Tank. plan',icon:'ti-gas-station',mobile:true},
+  {id:'regulations',label:'Regulaminy kierowców',short:'Regulaminy',icon:'ti-file-certificate',mobile:true},
   {id:'settings',label:'Ustawienia',short:'Ustaw.',icon:'ti-settings',mobile:true},
 ];
 // ─── AUTH HELPERS ─────────────────────────────────────────────────────────────
@@ -13542,7 +13567,7 @@ const ALL_MODULES=[
   {id:'finanse',label:'Finanse'},{id:'trips',label:'Wyjazdy'},{id:'tachografy',label:'Tachografy'},{id:'komunikator',label:'Komunikator'},{id:'dispatch',label:'Plan tras'},{id:'gps',label:'GPS'},{id:'planning',label:'Planowanie'},
   {id:'fines',label:'Mandaty'},{id:'paczkomaty',label:'Paczkomaty'},{id:'settings',label:'Ustawienia'},
 ];
-const SPEDYTOR_MODULES=['vehicles','gps','kadry','orders','repairs']; // spedytor: tylko pojazdy, GPS i Kadry (Kadry bez wchodzenia w dokumenty kierowcy)
+const SPEDYTOR_MODULES=['vehicles','gps','kadry','orders','repairs','regulations','dispatch']; // spedytor: tylko pojazdy, GPS i Kadry (Kadry bez wchodzenia w dokumenty kierowcy)
 
 const UserManagement=({currentUser})=>{
   const [users,setUsers]=useState([]);
@@ -13640,6 +13665,152 @@ const UserManagement=({currentUser})=>{
   </div>);
 };
 
+// ═════ REGULAMINY KIEROWCÓW: tworzenie/publikacja (admin + spedytor), akceptacja w linku kierowcy, lista akceptacji ═════
+// Tabele Supabase: regulations, reg_acceptances (SQL: regulaminy_tabele.sql). Wiersze (id, data jsonb, created_at).
+const RG_LANGS=[['pl','Polski'],['ru','Русский'],['uk','Українська']];
+const RG_UI={
+  pl:{title:'Regulaminy',none:'Brak regulaminów do przeczytania.',pending:'Wymaga akceptacji',done:'Zaakceptowano',back:'Wstecz',check:'Zapoznałem się z regulaminem i akceptuję jego treść',btn:'Akceptuję',saved:'Dziękujemy, zaakceptowano.',tr:'Tłumaczę…',trFail:'Nie udało się przetłumaczyć — pokazano oryginał (PL).',trNote:'Tłumaczenie automatyczne. W razie wątpliwości obowiązuje wersja polska.',newv:'Regulamin został zmieniony — wymaga ponownej akceptacji.'},
+  ru:{title:'Регламенты',none:'Нет регламентов для ознакомления.',pending:'Требуется согласие',done:'Принято',back:'Назад',check:'Я ознакомился с регламентом и принимаю его содержание',btn:'Принимаю',saved:'Спасибо, принято.',tr:'Перевожу…',trFail:'Не удалось перевести — показан оригинал (PL).',trNote:'Автоматический перевод. В случае сомнений действует польская версия.',newv:'Регламент изменён — требуется повторное согласие.'},
+  uk:{title:'Регламенти',none:'Немає регламентів для ознайомлення.',pending:'Потрібне прийняття',done:'Прийнято',back:'Назад',check:'Я ознайомився з регламентом і приймаю його зміст',btn:'Приймаю',saved:'Дякуємо, прийнято.',tr:'Перекладаю…',trFail:'Не вдалося перекласти — показано оригінал (PL).',trNote:'Автоматичний переклад. У разі сумнівів діє польська версія.',newv:'Регламент змінено — потрібне повторне прийняття.'},
+};
+const rgNorm=n=>String(n||'').trim().toLowerCase().replace(/\s+/g,' ');
+const rgGet=async(t,filter)=>{const r=await fetch(`${SB_URL}/rest/v1/${t}?select=id,data,created_at${filter?'&'+filter:''}&order=created_at.asc&limit=3000`,{headers:SB_HEADERS,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return (await r.json()).map(x=>({...x.data,_id:x.id,_at:x.created_at}));};
+const rgClean=o=>{const c={...o};delete c._id;delete c._at;return c;};
+const rgPost=async(t,data)=>{const r=await fetch(`${SB_URL}/rest/v1/${t}`,{method:'POST',headers:{...SB_HEADERS,'Prefer':'return=representation'},body:JSON.stringify({data:rgClean(data)})});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();return j&&j[0]&&j[0].id;};
+const rgPatch=async(t,id,data)=>{const r=await fetch(`${SB_URL}/rest/v1/${t}?id=eq.${id}`,{method:'PATCH',headers:{...SB_HEADERS,'Prefer':'return=minimal'},body:JSON.stringify({data:rgClean(data)})});if(!r.ok)throw new Error('HTTP '+r.status);};
+const rgDel=async(t,id)=>{const r=await fetch(`${SB_URL}/rest/v1/${t}?id=eq.${id}`,{method:'DELETE',headers:SB_HEADERS});if(!r.ok)throw new Error('HTTP '+r.status);};
+// akceptacja kierowcy dla regulaminu: najnowsza wersja, którą zaakceptował
+const rgAccOf=(acc,reg,drv)=>{const k=rgNorm(drv.name||((drv.first_name||'')+' '+(drv.last_name||'')));
+  const l=acc.filter(a=>a.type==='accept'&&a.reg_id===reg.id&&((drv.id&&a.driver_id===drv.id)||rgNorm(a.driver_name)===k));
+  return l.sort((a,b)=>(b.v||0)-(a.v||0)||String(b.at||'').localeCompare(String(a.at||'')))[0]||null;};
+const rgTranslateReg=async(title,body)=>{const out={};
+  for(const l of ['ru','uk']){try{out[l]={title:await msgTranslate(title,'pl',l),body:await msgTranslate(body,'pl',l)};}catch(e){}}
+  return out;};
+
+const Regulations=({db,me,isAdmin})=>{
+  const [tab,setTab]=useState('reg');
+  const [regs,setRegs]=useState(null);const [acc,setAcc]=useState([]);const [err,setErr]=useState('');
+  const [form,setForm]=useState(null);const [busy,setBusy]=useState('');
+  const [showHidden,setShowHidden]=useState(false);
+  const drivers=((db.drivers&&db.drivers[0])||[]).filter(d=>!d.deleted&&d.position!=='spedytor'&&drvIsActive(d));
+  const load=async()=>{try{const [r,a]=await Promise.all([rgGet('regulations'),rgGet('reg_acceptances')]);setRegs(r);setAcc(a);setErr('');}catch(e){setErr('Nie można odczytać regulaminów. Utwórz w Supabase tabele regulations i reg_acceptances (SQL: regulaminy_tabele.sql w repozytorium).');setRegs([]);}};
+  useEffect(()=>{load();},[]);
+  useEffect(()=>{if(tab==='acc')load();},[tab]);
+  // ukrywanie kierowców: ostatni wpis 'hide' dla kierowcy wygrywa (wspólne dla admina i spedytora)
+  const hiddenMap=useMemo(()=>{const m={};acc.filter(a=>a.type==='hide').forEach(a=>{m[a.driver_id||rgNorm(a.driver_name)]=!!a.hidden;});return m;},[acc]);
+  const isHidden=d=>!!(hiddenMap[d.id]||hiddenMap[rgNorm((d.first_name||'')+' '+(d.last_name||''))]);
+  const shown=drivers.filter(d=>!isHidden(d)),hiddenL=drivers.filter(isHidden);
+  const setHide=async(d,h)=>{const nm=((d.first_name||'')+' '+(d.last_name||'')).trim();try{await rgPost('reg_acceptances',{type:'hide',driver_id:d.id,driver_name:nm,hidden:h,by:me,at:new Date().toISOString()});await load();}catch(e){setErr('Nie udało się zapisać: '+e.message);}};
+  const published=(regs||[]).filter(r=>r.published);
+  const save=async()=>{
+    const f=form;if(!(f.title||'').trim()||!(f.body||'').trim()){setErr('Wpisz tytuł i treść regulaminu.');return;}
+    setBusy('Zapisuję…');setErr('');
+    try{
+      const prev=f._id?(regs||[]).find(r=>r._id===f._id):null;
+      const changed=!prev||prev.title!==f.title||prev.body!==f.body;
+      let rec={...f,v:prev?((prev.v||1)+(changed&&prev.published?1:0)):1,updated_by:me,updated_at:new Date().toISOString()};
+      if(!prev)rec.id=gid();
+      if(rec.published&&(changed||!rec.translations)){setBusy('Tłumaczę na RU i UK…');rec.translations=await rgTranslateReg(rec.title,rec.body);}
+      if(prev)await rgPatch('regulations',prev._id,rec);else{rec.created_by=me;await rgPost('regulations',rec);}
+      setForm(null);await load();
+    }catch(e){setErr('Nie udało się zapisać: '+e.message);}
+    setBusy('');
+  };
+  const togglePub=async r=>{setBusy('…');setErr('');try{let rec={...r,published:!r.published,updated_by:me,updated_at:new Date().toISOString()};
+      if(rec.published&&!rec.translations){setBusy('Tłumaczę na RU i UK…');rec.translations=await rgTranslateReg(rec.title,rec.body);}
+      await rgPatch('regulations',r._id,rec);await load();}catch(e){setErr('Błąd: '+e.message);}setBusy('');};
+  const del=async r=>{if(!confirm('Usunąć regulamin „'+r.title+'”?'))return;try{await rgDel('regulations',r._id);await load();}catch(e){setErr('Błąd: '+e.message);}};
+  const cnt=r=>shown.filter(d=>{const a=rgAccOf(acc,r,d);return a&&(a.v||1)>=(r.v||1);}).length;
+  return<div data-testid="rg-root">
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12,flexWrap:'wrap',gap:8}}>
+      <h1 style={{fontSize:18,fontWeight:500,margin:0}}>Regulaminy kierowców</h1>
+      <div style={{display:'flex',gap:6}}>{[['reg','Regulaminy'],['acc','Akceptacje kierowców']].map(([k,l])=><button key={k} data-testid={'rg-tab-'+k} style={{...C.btn,...(tab===k?{fontWeight:700,borderColor:'#185FA5'}:{})}} onClick={()=>setTab(k)}>{l}</button>)}</div>
+    </div>
+    {err&&<div data-testid="rg-err" style={{fontSize:12,color:'#E5484D',marginBottom:8}}>{err}</div>}
+    {busy&&<div style={{fontSize:12,opacity:.8,marginBottom:8}}><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> {busy}</div>}
+    {regs===null&&<div style={{fontSize:12,opacity:.7}}>Ładuję…</div>}
+    {tab==='reg'&&regs&&<div>
+      <button data-testid="rg-add" style={{...C.btnP,marginBottom:10}} onClick={()=>{setErr('');setForm({title:'',body:'',published:false});}}><i className="ti ti-plus"/> Dodaj regulamin</button>
+      {regs.length===0&&!err&&<div style={{fontSize:12,opacity:.6}}>Brak regulaminów. Dodaj pierwszy.</div>}
+      <div style={{display:'flex',flexDirection:'column',gap:8}}>{regs.map(r=><div key={r._id} data-testid="rg-item" style={{...C.card,marginBottom:0,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
+        <div style={{flex:1,minWidth:200}}><div style={{fontSize:14,fontWeight:600}}>{r.title}</div>
+          <div style={{fontSize:11,opacity:.7,marginTop:2}}><span style={bdg(r.published?'green':'gray')}>{r.published?'Opublikowany':'Szkic'}</span> wersja {r.v||1}{r.published&&<> · zaakceptowało {cnt(r)} z {shown.length} kierowców</>}{r.translations?<> · tłumaczenia: {Object.keys(r.translations).join(', ').toUpperCase()}</>:null}</div></div>
+        <button style={C.btn} data-testid="rg-edit" onClick={()=>{setErr('');setForm({...r});}}><i className="ti ti-edit"/> Edytuj</button>
+        <button style={C.btn} data-testid="rg-pub" onClick={()=>togglePub(r)}>{r.published?'Cofnij publikację':'Upublicznij'}</button>
+        {isAdmin&&<button style={{...C.btn,color:'#E5484D'}} onClick={()=>del(r)}><i className="ti ti-trash"/></button>}
+      </div>)}</div>
+    </div>}
+    {tab==='acc'&&regs&&<div data-testid="rg-acc">
+      <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:8,flexWrap:'wrap'}}>
+        <span style={{fontSize:12,opacity:.75}}>{showHidden?'Ukryci kierowcy':'Kierowcy'}: {showHidden?hiddenL.length:shown.length}</span>
+        <button data-testid="rg-hidden-toggle" style={C.btn} onClick={()=>setShowHidden(p=>!p)}><i className={'ti '+(showHidden?'ti-arrow-left':'ti-eye-off')}/> {showHidden?'Wróć do listy':'Ukryte ('+hiddenL.length+')'}</button>
+      </div>
+      {published.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak opublikowanych regulaminów.</div>}
+      {published.length>0&&<div style={C.card}><table style={{width:'100%',borderCollapse:'collapse'}}>
+        <thead><tr><th style={C.th}>Kierowca</th>{published.map(r=><th key={r._id} style={C.th}>{r.title}</th>)}<th style={C.th}></th></tr></thead>
+        <tbody>{(showHidden?hiddenL:shown).map(d=>{const nm=((d.first_name||'')+' '+(d.last_name||'')).trim();return<tr key={d.id} data-testid="rg-row">
+          <td style={C.td}><b style={{fontWeight:500}}>{nm}</b></td>
+          {published.map(r=>{const a=rgAccOf(acc,r,d);const cur=a&&(a.v||1)>=(r.v||1);return<td key={r._id} style={C.td} data-testid="rg-cell" data-st={cur?'ok':a?'old':'no'}>{cur?<span style={bdg('green')} title={'Język: '+String(a.lang||'pl').toUpperCase()}>✓ {String(a.at||'').slice(0,10)}</span>:a?<span style={bdg('amber')} title="Zaakceptowano starszą wersję">stara wersja</span>:<span style={bdg('gray')}>brak</span>}</td>;})}
+          <td style={C.td}><button data-testid={showHidden?'rg-unhide':'rg-hide'} style={{...C.btn,padding:'2px 8px',fontSize:11}} onClick={()=>setHide(d,!showHidden)}><i className={'ti '+(showHidden?'ti-eye':'ti-eye-off')}/> {showHidden?'Przywróć':'Ukryj'}</button></td>
+        </tr>;})}</tbody></table>
+        {(showHidden?hiddenL:shown).length===0&&<div style={{textAlign:'center',padding:16,fontSize:11,opacity:.6}}>{showHidden?'Brak ukrytych kierowców.':'Brak kierowców.'}</div>}
+      </div>}
+      <div style={{fontSize:10,opacity:.55,marginTop:6}}>Ukryty kierowca przechodzi do folderu „Ukryte” (to samo u admina i spedytora). Można go stamtąd w każdej chwili przywrócić.</div>
+    </div>}
+    {form&&<Modal fit wide title={form._id?'Edytuj regulamin':'Nowy regulamin'} onClose={()=>setForm(null)}>
+      <label style={C.lbl}>Tytuł</label><input data-testid="rg-title" style={C.inp} value={form.title} onChange={e=>setForm(p=>({...p,title:e.target.value}))}/>
+      <label style={{...C.lbl,marginTop:8}}>Treść (po polsku — kierowcy zobaczą tłumaczenie na swój język)</label>
+      <textarea data-testid="rg-body" style={{...C.inp,minHeight:260,resize:'vertical',fontFamily:'inherit'}} value={form.body} onChange={e=>setForm(p=>({...p,body:e.target.value}))}/>
+      <label style={{display:'flex',gap:6,alignItems:'center',fontSize:12,marginTop:10}}><input data-testid="rg-published" type="checkbox" checked={!!form.published} onChange={e=>setForm(p=>({...p,published:e.target.checked}))}/> Upublicznij dla kierowców (po zmianie treści opublikowanego regulaminu kierowcy muszą zaakceptować go ponownie)</label>
+      {err&&<div style={{fontSize:12,color:'#E5484D',marginTop:8}}>{err}</div>}
+      <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:14}}><button style={C.btn} onClick={()=>setForm(null)}>Anuluj</button><button data-testid="rg-save" style={C.btnP} disabled={!!busy} onClick={save}>{busy||'Zapisz'}</button></div>
+    </Modal>}
+  </div>;
+};
+
+// ─ link kierowcy: lista regulaminów + czytanie w swoim języku + akceptacja ─
+const DriverRegulations=({driverName,driverId,country,lang0,regs,acc,reload,onBack})=>{
+  const defLang=(()=>{try{const s=localStorage.getItem('tm_reg_lang');if(s)return s;}catch(e){}const c=String(country||'').toLowerCase();return /ukrain|^ua$/.test(c)?'uk':/ros|rus|bia|belar|^ru$|^by$/.test(c)?'ru':(lang0==='ru'?'ru':'pl');})();
+  const [lang,setLang]=useState(defLang);const [open,setOpen]=useState(null);const [txt,setTxt]=useState(null);const [fail,setFail]=useState(false);
+  const [chk,setChk]=useState(false);const [busy,setBusy]=useState(false);const [done,setDone]=useState(false);
+  const U=RG_UI[lang]||RG_UI.pl;
+  const me={id:driverId,name:driverName};
+  const setL=l=>{setLang(l);try{localStorage.setItem('tm_reg_lang',l);}catch(e){}};
+  useEffect(()=>{if(!open)return;let live=true;setFail(false);setChk(false);setDone(false);
+    if(lang==='pl'){setTxt({title:open.title,body:open.body});return;}
+    const st=open.translations&&open.translations[lang];if(st&&st.title&&st.body){setTxt(st);return;}
+    const ck='tm_rgtr_'+open.id+'_'+(open.v||1)+'_'+lang;
+    try{const c=JSON.parse(localStorage.getItem(ck)||'null');if(c){setTxt(c);return;}}catch(e){}
+    setTxt(null);
+    (async()=>{try{const t={title:await msgTranslate(open.title,'pl',lang),body:await msgTranslate(open.body,'pl',lang)};if(!live)return;setTxt(t);try{localStorage.setItem(ck,JSON.stringify(t));}catch(e){}}catch(e){if(live){setFail(true);setTxt({title:open.title,body:open.body});}}})();
+    return()=>{live=false;};},[open&&open.id,open&&open.v,lang]);
+  const stOf=r=>{const a=rgAccOf(acc,r,me);return a&&(a.v||1)>=(r.v||1)?'ok':a?'old':'no';};
+  const accept=async()=>{setBusy(true);try{await rgPost('reg_acceptances',{type:'accept',reg_id:open.id,v:open.v||1,reg_title:open.title,driver_id:driverId||'',driver_name:driverName,lang,at:new Date().toISOString()});setDone(true);await reload();}catch(e){alert('Błąd: '+e.message);}setBusy(false);};
+  const Chips=<div style={{display:'flex',gap:6,marginBottom:10}}>{RG_LANGS.map(([k,l])=><button key={k} type="button" data-testid={'rgd-lang-'+k} onClick={()=>setL(k)} style={{...C.btn,padding:'5px 12px',fontSize:12,fontWeight:lang===k?700:400,border:lang===k?'2px solid #185FA5':'1px solid #ccd3dc'}}>{l}</button>)}</div>;
+  if(open){const s=stOf(open);return<div data-testid="rgd-read">
+    <button type="button" style={{...C.btn,marginBottom:10}} onClick={()=>{setOpen(null);reload();}}><i className="ti ti-arrow-left"/> {U.back}</button>
+    {Chips}
+    <div style={{background:'#fff',borderRadius:12,padding:'14px 16px',color:'#0F1A24'}}>
+      {txt===null?<div style={{fontSize:13}}><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> {U.tr}</div>:<>
+        <div style={{fontSize:16,fontWeight:700,marginBottom:8}}>{txt.title}</div>
+        <div data-testid="rgd-body" style={{fontSize:13,lineHeight:1.55,whiteSpace:'pre-wrap'}}>{txt.body}</div>
+        {lang!=='pl'&&<div style={{fontSize:10,color:'#888',marginTop:10}}>{fail?U.trFail:U.trNote}</div>}</>}
+    </div>
+    {s==='old'&&<div style={{fontSize:12,color:'#B45309',marginTop:10}}>{U.newv}</div>}
+    {(s==='ok'||done)?<div data-testid="rgd-done" style={{marginTop:12,padding:'10px 12px',borderRadius:10,background:'#EAF3DE',color:'#3B6D11',fontSize:13,fontWeight:600}}><i className="ti ti-circle-check"/> {done?U.saved:U.done}</div>
+    :<div style={{marginTop:12}}>
+      <label style={{display:'flex',gap:8,alignItems:'flex-start',fontSize:13,color:'#0F1A24',background:'#fff',padding:'10px 12px',borderRadius:10}}><input data-testid="rgd-check" type="checkbox" checked={chk} onChange={e=>setChk(e.target.checked)} style={{marginTop:2}}/><span>{U.check}</span></label>
+      <button type="button" data-testid="rgd-accept" disabled={!chk||busy||txt===null} onClick={accept} style={{...C.btnP,width:'100%',justifyContent:'center',marginTop:8,padding:'12px',fontSize:14,opacity:(!chk||busy||txt===null)?.5:1}}>{U.btn}</button></div>}
+  </div>;}
+  return<div data-testid="rgd-list">
+    {Chips}
+    {regs.length===0&&<div style={{fontSize:12,color:'#888',textAlign:'center',padding:20}}>{U.none}</div>}
+    <div style={{display:'flex',flexDirection:'column',gap:10}}>{regs.map(r=>{const s=stOf(r);return<button key={r._id} type="button" data-testid="rgd-item" data-st={s} onClick={()=>setOpen(r)} style={{background:'#fff',border:'1px solid #E3E7EC',borderRadius:12,padding:'14px',textAlign:'left',cursor:'pointer',display:'flex',alignItems:'center',gap:10,color:'#0F1A24'}}>
+      <i className="ti ti-file-certificate" style={{fontSize:24,color:s==='ok'?'#3B6D11':'#B45309'}}/><div style={{flex:1}}><div style={{fontSize:14,fontWeight:600}}>{(lang!=='pl'&&r.translations&&r.translations[lang]&&r.translations[lang].title)||r.title}</div>
+      <div style={{fontSize:11,marginTop:2,color:s==='ok'?'#3B6D11':'#B45309',fontWeight:600}}>{s==='ok'?U.done:U.pending}</div></div><i className="ti ti-chevron-right" style={{color:'#B6BFCA'}}/></button>;})}</div>
+  </div>;
+};
+
 // DRIVER PORTAL — publiczny widok bez logowania, dostępny przez unikalny link
 // wygenerowany dla każdego wyjazdu. Kierowca może stąd: dodawać tankowania,
 // wysyłać prośby o przelew, i wypełniać checklistę pojazdu przed/po.
@@ -13685,6 +13856,10 @@ const DriverPortal=({token,lang,onSection})=>{
   const [issueForm,setIssueForm]=useState({description:''});
   const [showIssueForm,setShowIssueForm]=useState(false);
   const [myDriver,setMyDriver]=useState(null);
+  const [rgRegs,setRgRegs]=useState([]);const [rgAcc,setRgAcc]=useState([]);
+  const rgLoad=async()=>{if(!trip||!trip.driver_name)return;try{const r=await rgGet('regulations','data->>published=eq.true');const a=await rgGet('reg_acceptances','data->>driver_name=eq.'+encodeURIComponent(trip.driver_name));setRgRegs(r);setRgAcc(a);}catch(e){}};
+  useEffect(()=>{rgLoad();},[trip&&trip.driver_name]);
+  const rgPending=rgRegs.filter(r=>{const a=rgAccOf(rgAcc,r,{id:myDriver&&myDriver.id,name:trip&&trip.driver_name});return !(a&&(a.v||1)>=(r.v||1));}).length;
   const [finesFilter,setFinesFilter]=useState(null); // null | 'rozliczone' | 'nierozliczone'
   const [eurRate,setEurRate]=useState(0);
   const [highConsumptionWarning,setHighConsumptionWarning]=useState('');
@@ -13997,6 +14172,7 @@ const DriverPortal=({token,lang,onSection})=>{
           ['mandaty','Mandaty','ti-alert-octagon','#A32D2D',`Nierozliczone mandaty (${fines.filter(f=>f.driver_name===trip.driver_name&&!f.settled&&f.visible_to_driver!==false).length})`],
           ['usterka','Zgłoś usterkę','ti-tool','#5F5E5A','Zgłoś problem z pojazdem'],
           ['dokumenty','Dokumenty','ti-file-text','#5F5E5A','Twój dokument IMI'],
+          ['regulaminy','Regulaminy','ti-file-certificate','#7A3E9D',rgPending>0?`Do zaakceptowania: ${rgPending}`:'Zapoznaj się i zaakceptuj'],
           ...(window.StarMessenger?[['wiadomosci','Wiadomości','ti-message-circle','#1F8F5F','Czat ze spedytorem']]:[]),
         ].map(([v,l,ic,color,desc])=>
           <button key={v} onClick={()=>setSection(v)} style={{background:'#fff',border:'1px solid #E3E7EC',borderRadius:12,padding:'14px 14px',display:'flex',alignItems:'center',gap:14,cursor:'pointer',textAlign:'left',boxShadow:'0 1px 2px rgba(16,25,34,0.04)'}}>
@@ -14005,6 +14181,7 @@ const DriverPortal=({token,lang,onSection})=>{
               <div style={{fontSize:14,fontWeight:600,color:'#0F1A24'}}>{l}</div>
               <div style={{fontSize:11,color:'#888',marginTop:2}}>{desc}</div>
             </div>
+            {v==='regulaminy'&&rgPending>0&&<span data-testid="rg-badge" style={{background:'#B45309',color:'#fff',borderRadius:12,fontSize:12,fontWeight:700,padding:'2px 9px'}}>{rgPending}</span>}
             {v==='wiadomosci'&&msgUnread>0&&<span style={{background:'#1F8F5F',color:'#fff',borderRadius:12,fontSize:12,fontWeight:700,padding:'2px 9px'}}>{msgUnread}</span>}
             <i className="ti ti-chevron-right" style={{color:'#B6BFCA',fontSize:18}}/>
           </button>
@@ -14290,6 +14467,7 @@ const DriverPortal=({token,lang,onSection})=>{
         </div>;
       })()}
 
+      {section==='regulaminy'&&<DriverRegulations driverName={trip.driver_name} driverId={myDriver&&myDriver.id} country={myDriver&&myDriver.country} lang0={lang} regs={rgRegs} acc={rgAcc} reload={rgLoad}/>}
       {section==='checklista'&&<div>
         <div style={{fontSize:13,fontWeight:600,marginBottom:4}}>Checklista pojazdu</div>
         <div style={{fontSize:10,color:'#888',marginBottom:14}}>Zaznacz PRZED wyjazdem i PO powrocie</div>
@@ -14400,7 +14578,8 @@ const DriverPortal=({token,lang,onSection})=>{
 const MessengerHostDispatcher=({db,profile,visible,onUnread})=>{
   const drivers=db.drivers[0]||[];
   const contacts=useMemo(()=>drivers.filter(d=>!d.deleted).map(d=>`${d.first_name||''} ${d.last_name||''}`.trim()).filter(Boolean).map(name=>({name,key:StarMessenger.threadKey(name)})),[JSON.stringify(drivers.map(d=>[d.id,d.first_name,d.last_name,d.deleted]))]);
-  const cfg=useMemo(()=>({sbUrl:SB_URL,sbKey:SB_KEY,role:'dispatcher',selfName:profile.full_name||(profile.email||'').split('@')[0]||'Spedytor',contacts,vapidPublicKey:MSG_VAPID_PUBLIC||undefined,swUrl:MSG_SW_URL,translate:msgTranslate}),[contacts,profile.full_name,profile.email]);
+  const activeKeys=useMemo(()=>[...new Set(((db.trips&&db.trips[0])||[]).filter(t=>!t.deleted&&t.status==='aktywny'&&t.driver_name).map(t=>StarMessenger.threadKey(t.driver_name)))].sort(),[JSON.stringify(((db.trips&&db.trips[0])||[]).map(t=>[t.driver_name,t.status,t.deleted]))]);
+  const cfg=useMemo(()=>({sbUrl:SB_URL,sbKey:SB_KEY,role:'dispatcher',selfName:profile.full_name||(profile.email||'').split('@')[0]||'Spedytor',contacts,vapidPublicKey:MSG_VAPID_PUBLIC||undefined,swUrl:MSG_SW_URL,translate:msgTranslate,canDelete:profile.role==='admin',activeKeys}),[contacts,activeKeys.join('|'),profile.role,profile.full_name,profile.email]);
   return <StarMessenger.Host config={cfg} visible={visible} onUnread={onUnread}/>;
 };
 
@@ -14547,8 +14726,8 @@ function App({linkUser}){
   const isAdmin=!currentUser||!currentUser.profile||profile.role==='admin';
   const allowedModules0=isAdmin?MODS.map(m=>m.id):(profile.modules||['dashboard','orders','trips']);
   const isSpedAcc=!isAdmin&&(profile.modules||[]).includes('kadry')&&(profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator');
-  const allowedModules=isSpedAcc&&!allowedModules0.includes('repairs')?[...allowedModules0,'repairs']:allowedModules0; // konta spedytora zawsze mają Naprawy
-  const visibleMods=MODS.filter(m=>allowedModules.includes(m.id)&&!(isSpedAcc&&(m.id==='kadry'||m.id==='repairs'))); // spedytor: bez zakładki Kadry (dane kierowców w Pojazdach)
+  const allowedModules=isSpedAcc?[...new Set([...allowedModules0,'repairs','regulations','dispatch'])]:allowedModules0; // konta spedytora zawsze mają Naprawy
+  const visibleMods=MODS.filter(m=>allowedModules.includes(m.id)&&!(isSpedAcc&&(m.id==='kadry'||m.id==='repairs'))).map(m=>isSpedAcc&&m.id==='dispatch'?{...m,label:'Planer załadunku',short:'Planer',icon:'ti-box-multiple'}:m); // spedytor: bez zakładki Kadry (dane kierowców w Pojazdach)
 
   useEffect(()=>{
     if(currentUser&&!visibleMods.find(m=>m.id===active)&&visibleMods.length>0){
@@ -14600,7 +14779,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r233</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r239</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14671,6 +14850,7 @@ function App({linkUser}){
         {active==='dashboard'&&<Dashboard db={effectiveDb}/>}
         {active==='kadry'&&!spedLimited&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} meName={profile.full_name||''} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
         {active==='vehicles'&&<Vehicles limited={spedLimited} meName={profile.full_name||''} db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
+        {active==='regulations'&&<Regulations db={effectiveDb} me={profile.full_name||''} isAdmin={isAdmin}/>}
         {active==='repairs'&&<Repairs limited={spedLimited} onBack={()=>setActive('vehicles')} meName={profile.full_name||''} db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
         {active==='orders'&&<Orders limited={spedLimited} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
@@ -14680,7 +14860,7 @@ function App({linkUser}){
         {active==='fines'&&<Fines db={effectiveDb}/>}
         {active==='tachografy'&&<Tachografy db={effectiveDb}/>}
         {active==='paczkomaty'&&<Parcels db={effectiveDb}/>}
-        {active==='dispatch'&&<DispatchHub db={effectiveDb} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
+        {active==='dispatch'&&<DispatchHub limited={spedLimited} db={effectiveDb} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
         {active==='gps'&&<GpsMap db={effectiveDb} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
         {/* MESSENGER: komunikator spedytora — zamontowany stale, żeby odbierać wiadomości i powiadomienia w tle */}
         {window.StarMessenger&&allowedModules.includes('komunikator')&&<div className="tm-paper tm-msgbox" style={active==='komunikator'?{height:'calc(100dvh - 130px)',minHeight:420}:{display:'none'}}>
@@ -15306,7 +15486,7 @@ const RU_DICT={
 'Finanse wyjazdu':'Финансы рейса','Zobacz wszystkie wpisy, dodaj wydatek z paragonem':'Все записи, добавить расход с чеком',
 'Checklista pojazdu':'Чек-лист автомобиля','Sprawdź wyposażenie przed i po':'Проверьте оснащение до и после рейса',
 'Mandaty':'Штрафы','Zgłoś usterkę':'Сообщить о поломке','Zgłoś problem z pojazdem':'Сообщить о проблеме с автомобилем',
-'Dokumenty':'Документы','Twój dokument IMI':'Ваш документ IMI','Wiadomości':'Сообщения','Czat ze spedytorem':'Чат с диспетчером',
+'Dokumenty':'Документы','Regulaminy':'Регламенты','Zapoznaj się i zaakceptuj':'Ознакомьтесь и примите','Twój dokument IMI':'Ваш документ IMI','Wiadomości':'Сообщения','Czat ze spedytorem':'Чат с диспетчером',
 'Dane wyjazdu':'Данные рейса','Przebieg początkowy':'Начальный пробег','Przebieg końcowy':'Конечный пробег',
 'Paliwo na starcie':'Топливо на старте','Paliwo na końcu':'Топливо в конце','Suma zatankowanych litrów':'Всего заправлено литров',
 'Dodaj tankowanie':'Добавить заправку','Ostatnio dodane':'Последние записи','Data':'Дата','Przebieg':'Пробег','Litry':'Литры','Cena':'Цена',
@@ -15483,7 +15663,7 @@ const DispatcherShell=({token})=>{
   const wrap=child=><div data-testid="disp-shell" style={{position:'fixed',inset:0,display:'flex',flexDirection:'column',background:'var(--bg)',color:'var(--tx,#fff)'}}>{child}</div>;
   if(st==='loading')return wrap(<div style={{margin:'auto',fontSize:13,opacity:.7}}>Ładowanie…</div>);
   if(st==='bad'||st==='err')return wrap(<div style={{margin:'auto',textAlign:'center',padding:24,maxWidth:340}}><i className="ti ti-link-off" style={{fontSize:34,opacity:.6}}/><div style={{fontSize:15,fontWeight:600,margin:'10px 0 6px'}}>{st==='bad'?'Link jest nieaktywny':'Brak połączenia'}</div><div style={{fontSize:12,opacity:.75,marginBottom:12}}>{st==='bad'?(why||'Poproś administratora o nowy link (Kadry → Twoja karta).'):'Sprawdź internet i spróbuj ponownie.'}</div><button style={C.btn} onClick={load}>Spróbuj ponownie</button></div>);
-  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry','orders','repairs'],full_name:name,email:''}}}/>;
+  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry','orders','repairs','regulations','dispatch'],full_name:name,email:''}}}/>;
   if(DISP_LINK_TEST)return wrap(<div data-testid="disp-test" style={{margin:'auto',fontSize:22,fontWeight:600}}>test linka</div>);
   return wrap(<>
     <div style={{display:'flex',alignItems:'center',gap:8,padding:'max(8px,env(safe-area-inset-top)) 12px 8px',borderBottom:'0.5px solid rgba(128,128,128,.3)'}}>
