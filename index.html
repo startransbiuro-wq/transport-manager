@@ -3179,12 +3179,13 @@ const DrvSpedWindow=({driver,me,onClose})=>{
     if(k==='other'){const stL={aktywny:'Aktywny',w_rekrutacji:'W rekrutacji',urlop:'Urlop',zwolnienie:'Zwolnienie',nieaktywny:'Nieaktywny'}[d.status||'aktywny']||d.status;return<div>{R('Status',stL)}{R('Stanowisko',d.position==='spedytor'?'Spedytor':'Kierowca')}</div>;}
     return null;};
   const tileInfo=s=>{const r=DA_RULES[s.k];
-    if(r==='locked')return{ic:'ti-lock',t:present(s)?'Dokument jest':'Brak dokumentu',sub:'Brak dostępu',dim:true};
-    if(r==='grant'&&!acc.docs)return{ic:'ti-lock',t:present(s)?((d.documents||[]).length+' plików'):'Brak plików',sub:'Dostęp nadaje administrator',dim:true};
-    if(r==='logged')return{ic:null,t:present(s)?(opened[s.k]?'Otwarto '+daFmt(opened[s.k]):'Dokument jest'):'Brak dokumentu',sub:'Otwarcie jest rejestrowane'};
-    if(r==='file')return{ic:null,t:drvSecInfo(s,d).big,sub:acc.residence?'Pełny dostęp':'Dokument za zgodą administratora'};
-    if(r==='status')return{ic:null,t:drvSecInfo(s,d).big,sub:'Bez stawki'};
-    return{ic:null,t:drvSecInfo(s,d).big,sub:(drvSecInfo(s,d).sub||[]).slice(0,1).join('')};
+    if(r==='locked')return{ic:'ti-lock',t:present(s)?'Dokument jest':'Brak dokumentu',subs:['Brak dostępu'],dim:true};
+    if(r==='grant'&&!acc.docs)return{ic:'ti-lock',t:present(s)?((d.documents||[]).length+' plików'):'Brak plików',subs:['Dostęp nadaje administrator'],dim:true};
+    const inf=drvSecInfo(s,d);
+    if(r==='logged')return{ic:null,t:inf.big,subs:[...(inf.sub||[]),opened[s.k]?'Otwarto '+daFmt(opened[s.k]):'Otwarcie skanu jest rejestrowane'],note:1};
+    if(r==='file')return{ic:null,t:inf.big,subs:[...(inf.sub||[]),acc.residence?'Pełny dostęp':'Dokument za zgodą administratora']};
+    if(r==='status')return{ic:null,t:inf.big,subs:['Bez stawki']};
+    return{ic:null,t:inf.big,subs:inf.sub||[]};
   };
   const cur=sec&&secs.find(x=>x.k===sec);
   return<>
@@ -3197,7 +3198,7 @@ const DrvSpedWindow=({driver,me,onClose})=>{
             <i className={'ti '+s.icon} style={{fontSize:26,color:can?'#178A5E':'#888'}}/>
             <div style={{fontSize:12,opacity:.75,marginTop:4}}>{lbl(s)}</div>
             <div style={{fontSize:ti.t&&ti.t.length>16?14:18,fontWeight:700,marginTop:3,color:can?'#185FA5':'#888',wordBreak:'break-word'}}>{ti.ic&&<i className={'ti '+ti.ic} style={{marginRight:5}}/>}{ti.t}</div>
-            {ti.sub&&<div style={{fontSize:11,opacity:.7,marginTop:3}}>{r==='logged'&&<i className="ti ti-eye-check" style={{marginRight:3}}/>}{ti.sub}</div>}
+            {(ti.subs||[]).map((t,i)=><div key={i} style={{fontSize:11,opacity:.75,marginTop:i?2:3}}>{ti.note&&i===ti.subs.length-1&&<i className="ti ti-eye-check" style={{marginRight:3}}/>}{t}</div>)}
           </div>;})}
       </div>}
       <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btnP} onClick={onClose}>Zamknij</button></div>
@@ -14555,7 +14556,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r224</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r225</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
