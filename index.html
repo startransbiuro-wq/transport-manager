@@ -3871,7 +3871,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
     </Modal>:null;})()}
     {todoView&&(()=>{const l=repairs.filter(r=>r.vehicle_reg===todoView&&isTodoRep(r)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));return<Modal fit title={'Do zrobienia — '+todoView} onClose={()=>setTodoView(null)}>
       <div data-testid="todo-modal" style={{display:'flex',flexDirection:'column',gap:6}}>{l.length===0&&<div style={{fontSize:12,opacity:.6}}>Brak napraw do zrobienia.</div>}
-        {l.map(r=><div key={r.id} data-testid="todo-item" style={{padding:'7px 10px',borderRadius:8,background:'rgba(128,128,128,.12)',fontSize:12}}><b style={{fontWeight:600}}>{r.repair_type||'Naprawa'}</b><span style={{opacity:.6}}> · {r.date||'?'}{r.workshop?' · '+r.workshop:''}</span>{r.description&&<div style={{opacity:.85,marginTop:2}}>{r.description}</div>}</div>)}</div>
+        {l.map(r=><div key={r.id} data-testid="todo-item" style={{padding:'7px 10px',borderRadius:8,background:'rgba(128,128,128,.12)',fontSize:12}}><b style={{fontWeight:600}}>{r.repair_type||'Naprawa'}</b><span style={{opacity:.6}}> · {r.date||'?'}{r.workshop?' · '+r.workshop:''}</span><div data-testid="todo-author" style={{fontSize:10,opacity:repAuthor(r).k==='unk'?.5:.85,marginTop:2}}><i className="ti ti-user-edit" style={{fontSize:11}}/> Dodał(a): {repAuthor(r).t}</div>{r.description&&<div style={{opacity:.85,marginTop:2}}>{r.description}</div>}</div>)}</div>
       <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:12}}>{onGoToRepairs&&<button type="button" style={C.btn} onClick={()=>{const r0=todoView;setTodoView(null);onGoToRepairs(r0);}}>Rejestr napraw</button>}<button type="button" style={C.btnP} onClick={()=>setTodoView(null)}>Zamknij</button></div>
     </Modal>;})()}
     {limited&&noTripOpen&&<Modal fit title="Kierowcy bez wyjazdu" onClose={()=>setNoTripOpen(false)}>
@@ -4291,6 +4291,16 @@ const tripDriverFuel=(trip,fuelRecords)=>{
   });
   return out;
 };
+// kto dodał naprawę (wg znaczników; starsze wpisy bez znacznika → brak informacji)
+const repAuthor=r=>{
+  if(!r)return null;
+  if(r.added_by_sped)return{k:'sped',t:'spedytor: '+r.added_by_sped};
+  if(r.added_by_mechanic||r.created_by_mechanic)return{k:'mech',t:'mechanik'};
+  const dm=r.added_by_driver_name||((String(r.description||'').match(/^Zgłoszone przez (.+?):/)||[])[1])||(r.repair_type==='Usterka zgłoszona przez kierowcę'?'kierowca':'');
+  if(dm)return{k:'drv',t:'kierowca: '+dm};
+  if(r.added_by_user)return{k:'office',t:'biuro: '+r.added_by_user};
+  return{k:'unk',t:'autor nieznany'};
+};
 const spedTag=x=>x&&x.added_by_sped?<span data-testid="rep-sped-tag" title={'Dodane przez spedytora: '+x.added_by_sped} style={{display:'inline-flex',alignItems:'center',gap:3,background:'#E6EEFA',color:'#185FA5',border:'1px solid #A9C4EC',borderRadius:10,padding:'1px 7px',fontSize:9,fontWeight:700,whiteSpace:'nowrap',marginLeft:5}}><i className="ti ti-headset" style={{fontSize:10}}/>Dodane przez spedytora: {x.added_by_sped}</span>:null;
 const mechTag=x=>{
   if(!x)return null;
@@ -4420,7 +4430,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
   const [newType,setNewType]=useState('');
   const [manualType,setManualType]=useState(false);
   const [invLoading,setInvLoading]=useState(false);
-  const save=()=>{if(form.id)setRepairs(p=>p.map(x=>x.id===form.id?{...x,...form}:x));else setRepairs(p=>[...p,{...form,id:gid(),created_at:today(),...(limited?{added_by_sped:meName||'Spedytor'}:{})}]);setModal(false)};
+  const save=()=>{if(form.id)setRepairs(p=>p.map(x=>x.id===form.id?{...x,...form}:x));else setRepairs(p=>[...p,{...form,id:gid(),created_at:today(),...(limited?{added_by_sped:meName||'Spedytor'}:{added_by_user:meName||'administrator'})}]);setModal(false)};
   const hInv=async e=>{const file=e.target.files[0];if(!file)return;setInvLoading(true);
     try{
       let dataUrl,fileType;
@@ -4474,7 +4484,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
       const rowEl=(r,o={})=>(<tr key={(o.old?'h-':'')+r.id} data-testid={o.old?'rep-row-old':'rep-row'} style={o.old?{background:'rgba(128,128,128,.08)',opacity:.85}:undefined}>
         <td style={{...C.td,whiteSpace:'nowrap',...(o.old?{paddingLeft:26}:{})}}>{o.g&&o.g.older.length>0&&<button data-testid="rep-hist-toggle" title={openGrp[o.g.key]?'Ukryj historię':'Pokaż historię (starsze naprawy tego typu)'} style={{...C.btn,padding:'1px 5px',fontSize:10,marginRight:6}} onClick={()=>setOpenGrp(p=>({...p,[o.g.key]:!p[o.g.key]}))}><i className={'ti ti-chevron-'+(openGrp[o.g.key]?'up':'down')}/> +{o.g.older.length}</button>}{o.old&&<i className="ti ti-corner-down-right" style={{marginRight:4,opacity:.5}}/>}{r.date}</td><td style={C.td}><strong style={{fontWeight:500}}>{r.vehicle_reg}</strong></td>
         <td style={{...C.td,maxWidth:120}}><div style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.description}</div></td>
-        <td style={C.td}>{r.repair_type}{mechTag(r)}{spedTag(r)}</td><td style={C.td}>{r.workshop}</td>
+        <td style={C.td}>{r.repair_type}{mechTag(r)}{spedTag(r)}{(()=>{const a=repAuthor(r);return a.k==='drv'||a.k==='office'?<span data-testid="rep-author" style={{display:'inline-block',marginLeft:5,fontSize:9,fontWeight:700,padding:'1px 7px',borderRadius:10,background:'rgba(128,128,128,.18)'}}>{a.t}</span>:null;})()}</td><td style={C.td}>{r.workshop}</td>
         <td style={{...C.td,whiteSpace:'nowrap'}}>{r.mileage?parseInt(r.mileage).toLocaleString()+' km':'–'}</td>
         <td style={C.td}>{r.cost_net?`${parseFloat(r.cost_net).toFixed(2)} zł`:'–'}</td>
         <td style={C.td}>{r.cost?`${parseFloat(r.cost).toFixed(2)} zł`:'–'}</td>
@@ -13858,6 +13868,7 @@ const DriverPortal=({token,lang,onSection})=>{
         date:today(),
         vehicle_reg:trip.vehicle_reg,
         repair_type:'Usterka zgłoszona przez kierowcę',
+        added_by_driver_name:trip.driver_name||'',
         status:'zaplanowana',
         description:`Zgłoszone przez ${trip.driver_name}: ${issueForm.description}`,
         created_at:today(),
@@ -14589,7 +14600,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r232</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r233</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
