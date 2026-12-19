@@ -5797,7 +5797,35 @@ const Orders=props=>{
 // ╚════════════════════════════════════════════════════════════════════════════╝
 const shiftMonth=(ym,d)=>{const [y,m]=ym.split('-').map(Number);const t=new Date(y,m-1+d,1);return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');};
 const monthLabel=ym=>{const [y,m]=ym.split('-').map(Number);return new Date(y,m-1,1).toLocaleDateString('pl-PL',{month:'long',year:'numeric'});};
+
+// Widok telefonu: wąska lista (numer + fracht + strzałka), szczegóły po rozwinięciu
+const useIsMobile=()=>{
+  const q='(max-width:768px)';
+  const [m,setM]=useState(()=>{try{return window.matchMedia(q).matches;}catch(e){return false;}});
+  useEffect(()=>{let mq;try{mq=window.matchMedia(q);}catch(e){return;}const f=()=>setM(mq.matches);mq.addEventListener?mq.addEventListener('change',f):mq.addListener(f);f();return()=>{mq.removeEventListener?mq.removeEventListener('change',f):mq.removeListener(f);};},[]);
+  return m;
+};
+const MobRow=({l,children})=><div style={{display:'flex',gap:10,padding:'4px 0',fontSize:12,alignItems:'baseline'}}><span style={{width:92,flexShrink:0,fontSize:10,opacity:.6,textTransform:'uppercase',letterSpacing:'.04em'}}>{l}</span><div style={{flex:1,minWidth:0}}>{children}</div></div>;
+const OrdersMobileList=({rows,head,detail,testid})=>{
+  const [open,setOpen]=useState({});
+  return<div data-testid={testid||'ord-mlist'} style={{...C.card,padding:0,overflow:'hidden'}}>
+    {rows.map(o=>{const on=!!open[o.id];const h=head(o);
+      return<div key={o.id} data-testid="ord-mrow" style={{borderBottom:'1px solid var(--td-bd)'}}>
+        <div data-testid="ord-mhead" onClick={()=>setOpen(p=>({...p,[o.id]:!p[o.id]}))} style={{display:'flex',alignItems:'center',gap:8,padding:'8px 12px',cursor:'pointer',minHeight:44}}>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontFamily:'monospace',fontSize:12,fontWeight:600,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{h.title}</div>
+            {h.sub&&<div style={{fontSize:10,opacity:.8,marginTop:2,display:'flex',alignItems:'center',gap:6}}>{h.sub}</div>}
+          </div>
+          <div style={{fontSize:13,fontWeight:600,whiteSpace:'nowrap'}}>{h.right}</div>
+          <button type="button" data-testid="ord-mtoggle" aria-label="Szczegóły" style={{...C.btn,padding:'0 6px',minHeight:30,fontSize:16,lineHeight:1,color:'#4C9AFF',border:'none',background:'transparent'}}><i className={'ti ti-chevron-'+(on?'up':'down')}/></button>
+        </div>
+        {on&&<div data-testid="ord-mdetail" style={{padding:'2px 12px 12px'}}>{detail(o)}</div>}
+      </div>;})}
+    {rows.length===0&&<div style={{textAlign:'center',padding:20,opacity:.6,fontSize:12}}>Brak zleceń dla wybranych filtrów.</div>}
+  </div>;
+};
 const OrdersListLimited=({db})=>{
+  const isMob=useIsMobile();
   const [orders,setOrders]=db.orders;const [contractors]=db.contractors;const [invoices]=db.invoices;
   const [prevId,setPrevId]=useState(null);const [mounted,setMounted]=useState(false);const [pdfPreview,setPdfPreview]=useState(null);
   const [showAll,setShowAll]=useLS('ol.addr.all',false);const [openRows,setOpenRows]=useState({});
@@ -5831,7 +5859,22 @@ const OrdersListLimited=({db})=>{
       <input data-testid="ol-search" style={{...C.inp,width:230}} placeholder="Szukaj: nr zlecenia, pojazd, kierowca, faktura…" value={q} onChange={e=>setQ(e.target.value)}/>
       <span data-testid="ol-count" style={{marginLeft:'auto',fontSize:12,opacity:.7}}>{rows.length} zleceń</span>
     </div>
-    <div style={{...C.card,overflowX:'auto'}}>
+    {isMob&&<OrdersMobileList testid="ol-mlist" rows={rows}
+      head={o=>{const li=invForOrder(o,invoices||[]);return{title:<>{o.order_number||o.number||'–'}{li&&li.delivery_date&&<span title={'Dokumenty doręczono: '+li.delivery_date} style={{display:'inline-block',width:8,height:8,borderRadius:'50%',background:'#EF9F27',marginLeft:6}}/>}</>,
+        sub:li?<><span style={{fontFamily:'monospace',color:'#7FCB8A'}}>{li.number}</span><button type="button" data-testid="ol-inv" title="Podgląd faktury" onClick={e=>{e.stopPropagation();openPrev(li.id);}} style={{...C.btn,padding:'0 6px',minHeight:22,fontSize:12,color:'#4C9AFF'}}><i className="ti ti-eye"/></button></>:null,
+        right:ovpNum(o.rate)?`${ovpNum(o.rate).toFixed(2)} ${OVP_SYM[o.currency||'EUR']||o.currency||'€'}`:'–'};}}
+      detail={o=>{const sym=OVP_SYM[o.currency||'EUR']||o.currency||'€';const a=ovpNum(o.overpay);
+        const items=[['Przebieg',o.kilometers,'km'],['Hotel',o.rate_hotel,sym],['Autostrady',o.rate_highway,sym],['Parking',o.rate_parking,sym],['Dodatek do paliwa',o.rate_fuel_add,sym],['Inne',o.rate_other,sym]];
+        return<>
+          <MobRow l="Załadunek"><div style={{fontWeight:500}}>{o.load_date||'–'}</div><AddrLinks compact text={o.load_address}/></MobRow>
+          <MobRow l="Rozładunek"><div style={{fontWeight:500}}>{o.unload_date||'–'}</div><AddrLinks compact text={o.unload_address}/></MobRow>
+          <MobRow l="Pojazd"><span style={{fontWeight:500}}>{o.vehicle_reg||'–'}</span> <span style={{opacity:.75}}>{o.driver_name||''}</span></MobRow>
+          <MobRow l="Zlecenie PDF">{o.order_pdf_page1?<button type="button" data-testid="ol-pdf" style={{...C.btn,padding:'2px 8px',color:'#4C9AFF'}} onClick={()=>setPdfPreview({img:o.order_pdf_page1,name:o.order_pdf_name||o.order_number})}><i className="ti ti-file-type-pdf"/> Podgląd</button>:<span style={{opacity:.5}}>–</span>}</MobRow>
+          <MobRow l="Nadpłata">{a?<span style={{fontWeight:600,color:a>0?'#4C9AFF':'#E24B4A'}}>{ovpFmt(a)} {sym}</span>:<span style={{opacity:.5}}>–</span>}</MobRow>
+          <MobRow l="Uwagi">{o.manual_notes?<span style={{fontWeight:500}}>{o.manual_notes}</span>:<span style={{opacity:.5}}>–</span>}</MobRow>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:6,marginTop:8}}>{items.map(([l,v,u])=>{const n=parseFloat(v)||0;return<div key={l} style={{padding:'5px 8px',borderRadius:8,background:'rgba(255,255,255,.06)',border:'1px solid rgba(255,255,255,.12)'}}><div style={{fontSize:10,opacity:.65}}>{l}</div><div style={{fontSize:13,fontWeight:600,opacity:n?1:.4}}>{n?n+' '+u:'–'}</div></div>;})}</div>
+        </>;}}/>}
+    <div style={{...C.card,overflowX:'auto',...(isMob?{display:'none'}:null)}}>
       <table style={{width:'100%',borderCollapse:'collapse'}}>
         <thead><tr>{['Nr zlecenia','Fracht','Załadunek','Rozładunek','Pojazd / kierowca','Zlecenie PDF','Faktura','Nadpłata','Uwagi',''].map((h,hi)=>{
           if(hi===9)return<th key="tg" style={{...C.th,padding:'9px 8px',width:34,textAlign:'right'}}><button type="button" data-testid="ol-addr-all" onClick={()=>{setShowAll(v=>!v);setOpenRows({});}} title={(showAll?'Zwiń adresy':'Rozwiń adresy załadunku i rozładunku')+' we wszystkich zleceniach'} style={{...C.btn,padding:'1px 6px',fontSize:14,lineHeight:1,color:showAll?'#4C9AFF':'inherit',background:showAll?'rgba(76,154,255,.18)':undefined}}><i className="ti ti-chevron-down" style={{display:'inline-block',transition:'transform .15s',transform:showAll?'rotate(180deg)':'none'}}/></button></th>;
@@ -5867,6 +5910,7 @@ const OrdersListLimited=({db})=>{
   </div>;
 };
 const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrintInvoices})=>{
+  const isMob=useIsMobile();
   const [orders,setOrders]=db.orders;const [,setOvp]=db.overpayments;
   const [drivers]=db.drivers;const [vehicles]=db.vehicles;const [contractors]=db.contractors;const [trips]=db.trips;const [settings]=db.settings;const [invoices]=db.invoices;
   const [selected,setSelected]=useState(new Set());
@@ -6038,7 +6082,39 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         <button style={{...C.btn,color:'#aaa',marginLeft:'auto'}} onClick={()=>setSelected(new Set())}><i className="ti ti-x"/> Odznacz</button>
       </div>;
     })()}
-    <div style={C.card}><div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12,tableLayout:'fixed',minWidth:900}}>
+    {isMob&&<OrdersMobileList testid="ol-mlist" rows={filtered}
+      head={o=>{const li=invForOrder(o,invoices);return{title:o.order_number||o.number||'–',
+        sub:li?<><span style={{fontFamily:'monospace',color:'#7FCB8A'}}>{li.number}</span>{li.delivery_date&&<span style={{display:'inline-block',width:7,height:7,borderRadius:'50%',background:'#EF9F27'}}/>}<button type="button" title="Podgląd faktury" onClick={e=>{e.stopPropagation();onOpenInvoicePreview&&onOpenInvoicePreview(li.id);}} style={{...C.btn,padding:'0 6px',minHeight:22,fontSize:12,color:'#4C9AFF'}}><i className="ti ti-eye"/></button></>:null,
+        right:o.rate?`${o.rate} ${o.currency||'EUR'}`:'–'};}}
+      detail={o=>{
+        const freight=parseFloat(o.rate)||0,highway=parseFloat(o.rate_highway)||0,parking=parseFloat(o.rate_parking)||0,hotel=parseFloat(o.rate_hotel)||0;
+        const extrasSum=(o.extras||[]).reduce((s,e)=>s+(parseFloat(e.amount)||0),0);const km=parseFloat(o.kilometers)||0;
+        const cons=parseFloat(settings.avg_consumption)||0,fp=parseFloat(settings.avg_fuel_price)||0,er=parseFloat(settings.eur_rate)||0;
+        const fuelEUR=km>0&&cons>0&&fp>0?(km/100*cons*fp):0;const refDate=o.load_date||today();
+        const mTrip=trips.find(t=>t.vehicle_reg===o.vehicle_reg&&t.start_date&&t.start_date<=refDate&&(!t.end_date||t.end_date>=refDate));
+        const dr=parseFloat(mTrip?.daily_rate)||(parseFloat(drivers.find(d=>`${d.first_name} ${d.last_name}`===o.driver_name)?.daily_rate)||0);
+        const days=(()=>{if(!o.load_date)return null;const end=o.unload_date?new Date(o.unload_date):null;if(!end)return 1;return Math.max(1,Math.round((end-new Date(o.load_date))/86400000));})();
+        const driverCost=days&&dr?days*dr:0;const profitPLN=er>0?(freight-highway-parking-extrasSum-fuelEUR)*er-driverCost:null;
+        const netFreight=freight-highway-parking-hotel-(parseFloat(o.rate_other)||0)-(parseFloat(o.rate_fuel_add)||0)-extrasSum;
+        const li=invForOrder(o,invoices);
+        return<>
+          <MobRow l="Załadunek"><div style={{fontWeight:500}}>{o.load_date||'–'}</div>{o.load_address?<AddrLinks compact text={o.load_address}/>:null}</MobRow>
+          <MobRow l="Rozładunek"><div style={{fontWeight:500}}>{o.unload_date||'–'}</div>{o.unload_address?<AddrLinks compact text={o.unload_address}/>:null}</MobRow>
+          <MobRow l="Pojazd"><span style={{fontWeight:500}}>{o.vehicle_reg||'–'}</span> <span style={{opacity:.75}}>{o.driver_name||''}</span></MobRow>
+          <MobRow l="km / stawka/km">{km?km+' km':'–'}{km>0?' · '+(netFreight/km).toFixed(3):''}</MobRow>
+          <MobRow l="Koszty">Hotel {hotel?hotel.toFixed(2):'–'} · Autostrady {highway?highway.toFixed(2):'–'} · Parking {parking?parking.toFixed(2):'–'}</MobRow>
+          <MobRow l="Zysk PLN"><span style={{fontWeight:600,color:profitPLN===null?'#aaa':profitPLN>=0?'#7FCB8A':'#FF9E96'}}>{profitPLN===null?'–':`${profitPLN>=0?'+':''}${profitPLN.toFixed(0)} zł`}</span></MobRow>
+          <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}}>
+            {o.order_pdf_page1&&<button style={{...C.btn,color:'#4C9AFF'}} onClick={()=>setPdfPreview({img:o.order_pdf_page1,name:o.order_pdf_name,pages:o.order_pdf_pages})}><i className="ti ti-file-type-pdf"/> PDF</button>}
+            <button style={{...C.btn,color:'#7FCB8A'}} onClick={()=>onCreateInvoice&&onCreateInvoice(o)}><i className="ti ti-receipt"/> {li?'Nowa faktura':'Wystaw fakturę'}</button>
+            <button style={C.btn} onClick={()=>{
+              const o2={...o,load_date:normalizeDate(o.load_date),unload_date:normalizeDate(o.unload_date)};
+              if(o2.vehicle_reg&&!o2.driver_name){const ref=o2.unload_date||o2.load_date||today();const t=trips.find(t=>t.vehicle_reg===o2.vehicle_reg&&t.start_date&&t.start_date<=ref&&(!t.end_date||t.end_date>=ref));if(t?.driver_name)o2.driver_name=t.driver_name;}
+              setForm(o2);setExtras(o.extras||[]);setModal(true);}}><i className="ti ti-edit"/> Edytuj</button>
+            <button style={C.btn} onClick={()=>{if(!confirm('Usunąć zlecenie razem z jego nadpłatami?'))return;setOrders(p=>p.filter(x=>x.id!==o.id));setOvp(p=>(Array.isArray(p)?p:[]).filter(e=>e.order_id!==o.id));}}><i className="ti ti-trash"/> Usuń</button>
+          </div>
+        </>;}}/>}
+    <div style={{...C.card,...(isMob?{display:'none'}:null)}}><div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12,tableLayout:'fixed',minWidth:900}}>
       <colgroup>
         <col style={{width:28}}/>{/* checkbox */}
         <col style={{width:220}}/>{/* Nr zlecenia */}
@@ -14771,7 +14847,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r252</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r253</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
