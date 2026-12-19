@@ -3907,7 +3907,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
         const planned=repairs.filter(r=>r.vehicle_reg===v.registration&&r.status==='zaplanowana').length;
         const todoN=repairs.filter(r=>r.vehicle_reg===v.registration&&isTodoRep(r)).length;
         const od=vehOdo(v.registration);const odo=od&&od.km;
-        return<div key={v.id} data-testid="veh-tile" onClick={()=>{if(!limited)setSelId(v.id);}} style={{...C.card,marginBottom:0,cursor:limited?'default':'pointer',textAlign:'center',padding:'16px 12px',position:'relative'}}>
+        return<div key={v.id} data-testid="veh-tile" data-base={atBase((gpsStatus(v.registration)||{}).loc)?'1':'0'} onClick={()=>{if(!limited)setSelId(v.id);}} style={{...C.card,marginBottom:0,cursor:limited?'default':'pointer',...(atBase((gpsStatus(v.registration)||{}).loc)?{border:'1.5px solid rgba(63,178,127,.5)',boxShadow:'0 0 0 3px rgba(63,178,127,.10)'}:null),textAlign:'center',padding:'16px 12px',position:'relative'}}>
           {(()=>{const ti1=tripInfo(v.registration);const gr1=(gpsMap[gpsNorm(v.registration)]||{}).raw;
             const dn=(ti1&&ti1.kind!=='done'&&ti1.t.driver_name)||(gr1&&gr1.driver)||(ti1&&ti1.t.driver_name)||'';
             return dn&&onOpenChat?<button data-testid="veh-chat" title={'Napisz do: '+dn} style={{...C.btn,position:'absolute',top:8,left:8,padding:'3px 7px',fontSize:13}} onClick={e=>{e.stopPropagation();onOpenChat(dn);}}><i className="ti ti-message-circle"/></button>:null;})()}
@@ -14779,7 +14779,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r240</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r241</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
