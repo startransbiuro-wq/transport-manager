@@ -4467,14 +4467,14 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName})=>{
             return {...p,cost_net:net,cost:gross};
           });
         }}/></div>
-        <div><label style={C.lbl}>VAT %</label><select style={C.inp} value={form.vat_rate||''} onChange={e=>{
+        {!limited&&<div><label style={C.lbl}>VAT %</label><select style={C.inp} value={form.vat_rate||''} onChange={e=>{
           const vatRate=e.target.value;
           setForm(p=>{
             const net=parseFloat(p.cost_net);
             const gross=(vatRate!==''&&!isNaN(net))?(net*(1+parseFloat(vatRate)/100)).toFixed(2):p.cost;
             return {...p,vat_rate:vatRate,cost:gross};
           });
-        }}><option value="">—</option><option value="23">23%</option><option value="8">8%</option><option value="5">5%</option><option value="0">0%</option></select></div>
+        }}><option value="">—</option><option value="23">23%</option><option value="8">8%</option><option value="5">5%</option><option value="0">0%</option></select></div>}
         <div><label style={C.lbl}>Koszt brutto (zł)</label><input style={C.inp} type="number" step="0.01" value={form.cost||''} onChange={e=>setForm(p=>({...p,cost:e.target.value}))}/></div>
         {F('description','Opis','textarea',true)}
       </div>
@@ -14540,7 +14540,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r221</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r222</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
