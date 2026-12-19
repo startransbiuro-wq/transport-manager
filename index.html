@@ -3732,13 +3732,11 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
     };
     (vTripsAll||[]).forEach(t=>{if(t.deleted)return;
       (t.fuels||[]).forEach(f=>{if(!f.deleted)add(t.vehicle_reg,f.date,f.mileage,'fuel');});
-      add(t.vehicle_reg,t.start_date,t.mileage_start,'trip_start');
       add(t.vehicle_reg,t.mileage_end_at||t.end_date||t.start_date,t.mileage_end,'trip_end');   // przebieg końcowy z zakończenia wyjazdu (mechanik)
     });
     (vFuelRecs||[]).forEach(r=>{if(!r.deleted)add(r.vehicle_reg,r.date,r.mileage,'fuel');});
-    ((db.repairs&&db.repairs[0])||[]).forEach(r=>{if(!r.deleted&&r.status!=='zaplanowana')add(r.vehicle_reg,r.date,r.mileage,'repair');});
     return best;
-  },[vTripsAll,vFuelRecs,db.repairs&&db.repairs[0]]);
+  },[vTripsAll,vFuelRecs]);
   // GPS (jeśli kiedyś poda licznik) ma pierwszeństwo, w przeciwnym razie ostatnie tankowanie
   // Kto jest w aucie: wyjazd aktywny, a gdy go nie ma — najbliższy zaplanowany, w ostateczności ostatni zakończony
   const tripInfo=reg=>{
@@ -3760,15 +3758,13 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
     if(r.ignition)return{k:'idle',icon:'ti-key',color:'amber',text:'Postój, stacyjka włączona'+iv,loc:r.geolocation};
     return{k:'stop',icon:'ti-parking',color:'blue',text:'Postój, stacyjka wyłączona'+iv,loc:r.geolocation};
   };
-  const vehOdo=reg=>{const g=gpsMap[gpsNorm(reg)];if(g&&g.km)return{km:g.km,src:'gps'};const f=fuelOdo[gpsNorm(reg)];
-    const vv=(vehicles||[]).find(x=>gpsNorm(x.registration)===gpsNorm(reg));const mo=vv&&vv.manual_odo;const mk=mo&&parseInt(mo.km);
-    if(mk>0&&(!f||String(mo.date||'')>=f.date))return{km:mk,src:'manual',date:mo.date};
-    return f?{km:f.km,src:f.src||'fuel',date:f.date}:null;};
+  // przebieg na kaflu: tylko tankowania wpisane przez kierowcę lub przebieg końcowy z zakończenia wyjazdu (najświeższy)
+  const vehOdo=reg=>{const f=fuelOdo[gpsNorm(reg)];return f?{km:f.km,src:f.src||'fuel',date:f.date}:null;};
   const odoSrcLabel=od=>({fuel:'z tankowania ',trip_end:'z końca wyjazdu ',trip_start:'ze startu wyjazdu ',repair:'z naprawy '})[od.src]+(od.date||'');
   const [odoEdit,setOdoEdit]=useState(null);
   const saveOdo=()=>{const km=parseInt(String(odoEdit.val).replace(/[^\d]/g,''));if(!(km>0))return;
     setVehicles(p=>p.map(v=>v.id===odoEdit.id?{...v,manual_odo:{km,date:today()}}:v));setOdoEdit(null);};
-  const odoBtn=v=>limited?null:<button data-testid="odo-edit" title="Ustaw stan licznika ręcznie" style={{...C.btn,padding:'1px 5px',fontSize:11,marginLeft:6,verticalAlign:'middle'}} onClick={e=>{e.stopPropagation();const o=vehOdo(v.registration);setOdoEdit({id:v.id,reg:v.registration,val:o&&o.km?String(o.km):''});}}><i className="ti ti-pencil"/></button>;
+  const odoBtn=v=>true?null:<button data-testid="odo-edit" title="Ustaw stan licznika ręcznie" style={{...C.btn,padding:'1px 5px',fontSize:11,marginLeft:6,verticalAlign:'middle'}} onClick={e=>{e.stopPropagation();const o=vehOdo(v.registration);setOdoEdit({id:v.id,reg:v.registration,val:o&&o.km?String(o.km):''});}}><i className="ti ti-pencil"/></button>;
   const [selId,setSelId]=useState(null);
   const [ckTrip,setCkTrip]=useState(null);
   const [insurance,setInsurance]=db.insurance;
@@ -4522,6 +4518,9 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
         const key=r.vehicle_reg+'|'+t;
         if(idx[key]===undefined){idx[key]=groups.length;groups.push({key,head:r,older:[]});}else groups[idx[key]].older.push(r);
       });
+      // prawie identyczne wpisy (ta sama data, opis bez znaków interpunkcyjnych na końcu, przebieg i warsztat) nie powtarzają się w historii pod nagłówkiem
+      const sig=r=>[r.date||'',String(r.description||r.repair_type||'').toLowerCase().replace(/[\s,;.]+$/,'').trim(),String(r.mileage||''),String(r.workshop||'').trim().toLowerCase()].join('|');
+      groups.forEach(g=>{const seen=new Set([sig(g.head)]);g.dupHidden=0;g.older=g.older.filter(x=>{const k=sig(x);if(seen.has(k)){g.dupHidden++;return false;}seen.add(k);return true;});});
       groups.sort((a,b)=>String(a.head.date||'').localeCompare(String(b.head.date||'')));
       return groups.flatMap(g=>[rowEl(g.head,{g}),...(openGrp[g.key]?g.older.map(x=>rowEl(x,{old:true})):[])]);
     })()}</tbody>
@@ -4534,7 +4533,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
         <div><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:2}}><label style={C.lbl}>Typ naprawy</label><button style={{...C.btn,padding:'1px 6px',fontSize:10}} onClick={()=>{setManualType(p=>!p);if(manualType)setForm(p=>({...p,repair_type:''}))}}>{manualType?'← Lista':'Wpisz ręcznie'}</button></div>
           {manualType?<input style={C.inp} value={form.repair_type||''} onChange={e=>setForm(p=>({...p,repair_type:e.target.value}))} placeholder="Wpisz typ..."/>:<select style={C.inp} value={form.repair_type||''} onChange={e=>setForm(p=>({...p,repair_type:e.target.value}))}><option value="">Wybierz...</option>{repairTypes.map(t=><option key={t}>{t}</option>)}</select>}
         </div>
-        {limited?<div><label style={C.lbl}>Status</label><div data-testid="rep-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>{[['zaplanowana','Do zrobienia','ti-tool'],['zakończona','Zrobiona','ti-circle-check']].map(([v,l,ic])=>{const on=(v==='zakończona')?(form.status==='zakończona'):(form.status!=='zakończona');return<button key={v} type="button" data-testid={'rep-st-'+v} onClick={()=>setForm(p=>({...p,status:v}))} style={{...C.btn,justifyContent:'center',padding:'9px 10px',fontSize:13,fontWeight:on?700:400,border:on?'2px solid '+(v==='zakończona'?'#3FB27F':'#F0A020'):'1px solid rgba(128,128,128,.4)',background:on?(v==='zakończona'?'rgba(63,178,127,.18)':'rgba(240,160,32,.18)'):undefined}}><i className={'ti '+ic}/> {l}</button>;})}</div></div>:<div><label style={C.lbl}>Status</label><select style={C.inp} value={form.status||'nowa'} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="zaplanowana">Zaplanowana</option><option value="nowa">Nowa</option><option value="w toku">W toku</option><option value="zakończona">Zakończona</option></select></div>}
+        {<div><label style={C.lbl}>Status</label><div data-testid="rep-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>{[['zaplanowana','Do zrobienia','ti-tool'],['zakończona','Zrobiona','ti-circle-check']].map(([v,l,ic])=>{const on=(v==='zakończona')?(form.status==='zakończona'):(form.status!=='zakończona');return<button key={v} type="button" data-testid={'rep-st-'+v} onClick={()=>setForm(p=>({...p,status:v}))} style={{...C.btn,justifyContent:'center',padding:'9px 10px',fontSize:13,fontWeight:on?700:400,border:on?'2px solid '+(v==='zakończona'?'#3FB27F':'#F0A020'):'1px solid rgba(128,128,128,.4)',background:on?(v==='zakończona'?'rgba(63,178,127,.18)':'rgba(240,160,32,.18)'):undefined}}><i className={'ti '+ic}/> {l}</button>;})}</div></div>}
         {F('workshop','Warsztat')}
         <div><label style={C.lbl}>Przebieg (km)</label><input style={C.inp} type="number" value={form.mileage||''} onChange={e=>setForm(p=>({...p,mileage:e.target.value.replace(/\s/g,'')}))}/></div>
         <div><label style={C.lbl}>Koszt netto (zł)</label><input style={C.inp} type="number" step="0.01" value={form.cost_net||''} onChange={e=>{
@@ -4545,14 +4544,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
             return {...p,cost_net:net,cost:gross};
           });
         }}/></div>
-        {!limited&&<div><label style={C.lbl}>VAT %</label><select style={C.inp} value={form.vat_rate||''} onChange={e=>{
-          const vatRate=e.target.value;
-          setForm(p=>{
-            const net=parseFloat(p.cost_net);
-            const gross=(vatRate!==''&&!isNaN(net))?(net*(1+parseFloat(vatRate)/100)).toFixed(2):p.cost;
-            return {...p,vat_rate:vatRate,cost:gross};
-          });
-        }}><option value="">—</option><option value="23">23%</option><option value="8">8%</option><option value="5">5%</option><option value="0">0%</option></select></div>}
+        
         <div><label style={C.lbl}>Koszt brutto (zł)</label><input style={C.inp} type="number" step="0.01" value={form.cost||''} onChange={e=>setForm(p=>({...p,cost:e.target.value}))}/></div>
         {F('description','Opis','textarea',true)}
       </div>
@@ -14779,7 +14771,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r243</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r246</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15405,7 +15397,7 @@ const MechanicPortal=({token})=>{
         <div style={{display:'flex',flexDirection:'column',gap:10}}>
           <div><label style={C.lbl}>Data</label><input style={{...C.inp,fontSize:15,padding:'7px 10px',width:'auto',minWidth:0,display:'block'}} type="date" value={editRepair.date||''} onChange={e=>setEditRepair(p=>({...p,date:e.target.value}))}/></div>
           <div><label style={C.lbl}>Typ naprawy</label><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{[...new Set([...(editRepair.repair_type?[editRepair.repair_type]:[]),...REPAIR_TYPES])].map(t=>{const on=editRepair.repair_type===t;return<button key={t} type="button" onClick={()=>setEditRepair(p=>({...p,repair_type:t}))} style={{padding:'8px 12px',borderRadius:20,border:`1.5px solid ${on?'#178A5E':'#ccc'}`,background:on?'#178A5E':'#fff',color:on?'#fff':'#444',fontSize:13,fontWeight:on?700:500,cursor:'pointer'}}>{on&&<i className="ti ti-check" style={{marginRight:4}}/>}{t}</button>;})}</div></div>
-          <div><label style={C.lbl}>Status</label><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{[...[['zaplanowana','Zaplanowana'],['w toku','W toku'],['zakończona','Zakończona']],...(editRepair.status&&!['zaplanowana','w toku','zakończona'].includes(editRepair.status)?[[editRepair.status,editRepair.status]]:[])].map(([v,l])=>{const on=editRepair.status===v;return<button key={v} type="button" onClick={()=>setEditRepair(p=>({...p,status:v}))} style={{padding:'9px 14px',borderRadius:10,border:`1.5px solid ${on?'#178A5E':'#ccc'}`,background:on?'#178A5E':'#fff',color:on?'#fff':'#444',fontSize:13,fontWeight:on?700:500,cursor:'pointer'}}>{l}</button>;})}</div></div>
+          <div><label style={C.lbl}>Status</label><div data-testid="mech-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>{[['zaplanowana','Do zrobienia','ti-tool','#F0A020'],['zakończona','Zakończona','ti-circle-check','#178A5E']].map(([v,l,ic,col])=>{const on=v==='zakończona'?editRepair.status==='zakończona':editRepair.status!=='zakończona';return<button key={v} type="button" data-testid={'mech-st-'+v} onClick={()=>setEditRepair(p=>({...p,status:v}))} style={{padding:'14px 10px',borderRadius:12,border:`2px solid ${on?col:'#ccc'}`,background:on?col:'#fff',color:on?'#fff':'#444',fontSize:15,fontWeight:on?700:500,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:8}}><i className={'ti '+ic} style={{fontSize:18}}/>{l}</button>;})}</div></div>
           <div><label style={C.lbl}>Warsztat</label><input style={{...C.inp,fontSize:16,padding:'10px'}} value={editRepair.workshop||''} onChange={e=>setEditRepair(p=>({...p,workshop:e.target.value}))}/></div>
           <div><label style={C.lbl}>Przebieg (km)</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="number" inputMode="decimal" value={editRepair.mileage||''} onChange={e=>setEditRepair(p=>({...p,mileage:e.target.value}))}/></div>
           <div><label style={C.lbl}>Opis</label><textarea style={{...C.inp,minHeight:90,fontSize:15}} value={editRepair.description||''} onChange={e=>setEditRepair(p=>({...p,description:e.target.value}))}/></div>
@@ -15420,7 +15412,7 @@ const MechanicPortal=({token})=>{
         <div style={{display:'flex',flexDirection:'column',gap:10}}>
           <div><label style={C.lbl}>Data</label><input style={{...C.inp,fontSize:15,padding:'7px 10px',width:'auto',minWidth:0,display:'block'}} type="date" value={newRepair.date} onChange={e=>setNewRepair(p=>({...p,date:e.target.value}))}/></div>
           <div><label style={C.lbl}>Typy napraw {(newRepair.repair_types||[]).length>0&&<span style={{color:'#178A5E',fontWeight:700}}>(wybrano: {newRepair.repair_types.length})</span>}</label><div style={{fontSize:11,color:'#888',marginBottom:6}}>Możesz zaznaczyć kilka — każdy typ zapisze się jako osobny wpis.</div><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{REPAIR_TYPES.map(t=>{const on=(newRepair.repair_types||[]).includes(t);return<button key={t} type="button" onClick={()=>setNewRepair(p=>{const cur=p.repair_types||[];return{...p,repair_types:cur.includes(t)?cur.filter(x=>x!==t):[...cur,t]};})} style={{padding:'8px 12px',borderRadius:20,border:`1.5px solid ${on?'#178A5E':'#ccc'}`,background:on?'#178A5E':'#fff',color:on?'#fff':'#444',fontSize:13,fontWeight:on?700:500,cursor:'pointer'}}>{on&&<i className="ti ti-check" style={{marginRight:4}}/>}{t}</button>;})}</div></div>
-          <div><label style={C.lbl}>Status</label><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{[['zaplanowana','Zaplanowana'],['w toku','W toku'],['zakończona','Zakończona']].map(([v,l])=>{const on=newRepair.status===v;return<button key={v} type="button" onClick={()=>setNewRepair(p=>({...p,status:on?'':v}))} style={{padding:'9px 14px',borderRadius:10,border:`1.5px solid ${on?'#178A5E':'#ccc'}`,background:on?'#178A5E':'#fff',color:on?'#fff':'#444',fontSize:13,fontWeight:on?700:500,cursor:'pointer'}}>{l}</button>;})}</div></div>
+          <div><label style={C.lbl}>Status</label><div data-testid="mech-status-tiles" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>{[['zaplanowana','Do zrobienia','ti-tool','#F0A020'],['zakończona','Zakończona','ti-circle-check','#178A5E']].map(([v,l,ic,col])=>{const on=v==='zakończona'?newRepair.status==='zakończona':newRepair.status!=='zakończona';return<button key={v} type="button" data-testid={'mech-st-'+v} onClick={()=>setNewRepair(p=>({...p,status:v}))} style={{padding:'14px 10px',borderRadius:12,border:`2px solid ${on?col:'#ccc'}`,background:on?col:'#fff',color:on?'#fff':'#444',fontSize:15,fontWeight:on?700:500,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:8}}><i className={'ti '+ic} style={{fontSize:18}}/>{l}</button>;})}</div></div>
           <div><label style={C.lbl}>Warsztat</label><input style={{...C.inp,fontSize:16,padding:'10px'}} value={newRepair.workshop} onChange={e=>setNewRepair(p=>({...p,workshop:e.target.value}))}/></div>
           <div><label style={C.lbl}>Przebieg (km)</label><input style={{...C.inp,fontSize:16,padding:'10px'}} type="number" inputMode="decimal" value={newRepair.mileage} onChange={e=>setNewRepair(p=>({...p,mileage:e.target.value}))}/></div>
           <div><label style={C.lbl}>Opis</label><textarea style={{...C.inp,minHeight:90,fontSize:15}} value={newRepair.description} onChange={e=>setNewRepair(p=>({...p,description:e.target.value}))} placeholder="Co jest do zrobienia / co zrobiono…"/></div>
