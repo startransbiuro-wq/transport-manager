@@ -14848,7 +14848,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r254</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r255</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14873,7 +14873,7 @@ function App({linkUser}){
 
     {/* Mobile menu — overlay + dropdown from top-right */}
     {isMobileMenuOpen&&<div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.4)',zIndex:1001}} onClick={()=>setMobileMenuOpen(false)}/>}
-    {isMobileMenuOpen&&<div data-testid="mobile-menu" style={{position:'fixed',...(spedLimited&&isMobUi?{bottom:62,left:10,borderRadius:14,maxHeight:'75vh'}:{top:44,right:0,borderRadius:'0 0 0 14px',maxHeight:'85vh'}),width:260,overflowY:'auto',background:'#fff',zIndex:1002,boxShadow:'-2px 4px 20px rgba(0,0,0,0.15)',display:'flex',flexDirection:'column'}}>
+    {isMobileMenuOpen&&<div data-testid="mobile-menu" style={{position:'fixed',...(isMobUi?{bottom:80,right:10,borderRadius:14,maxHeight:'75vh'}:{top:44,right:0,borderRadius:'0 0 0 14px',maxHeight:'85vh'}),width:260,overflowY:'auto',background:'#fff',zIndex:1002,boxShadow:'-2px 4px 20px rgba(0,0,0,0.15)',display:'flex',flexDirection:'column'}}>
       <div style={{padding:'12px 14px',borderBottom:'0.5px solid rgba(0,0,0,0.08)',background:'#F2F4F7',display:'flex',alignItems:'center',gap:10}}>
         <div style={{width:30,height:30,borderRadius:'50%',background:'#178A5E',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><i className="ti ti-user" style={{color:'#fff',fontSize:14}}/></div>
         <div style={{flex:1,minWidth:0}}>
@@ -14891,7 +14891,7 @@ function App({linkUser}){
           {active===m.id&&<i className="ti ti-chevron-right" style={{marginLeft:'auto',color:'#888',fontSize:12}}/>}
         </button>
       ))}
-      {spedLimited&&isMobUi&&<button data-testid="mm-refresh" onClick={()=>{try{sessionStorage.setItem('tm_restore_active',active);sessionStorage.setItem('tm_restore_scroll',String(window.scrollY||0));}catch{}window.location.reload();}} style={{display:'flex',alignItems:'center',gap:12,width:'100%',padding:'11px 14px',border:'none',borderBottom:'0.5px solid rgba(0,0,0,0.06)',background:'#fff',cursor:'pointer',textAlign:'left'}}><div style={{width:30,height:30,borderRadius:8,background:'#F2F4F7',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><i className="ti ti-refresh" style={{fontSize:15,color:'#555'}}/></div><span style={{fontSize:13,color:'#333'}}>Odśwież</span></button>}
+      {isMobUi&&<button data-testid="mm-refresh" onClick={()=>{try{sessionStorage.setItem('tm_restore_active',active);sessionStorage.setItem('tm_restore_scroll',String(window.scrollY||0));}catch{}window.location.reload();}} style={{display:'flex',alignItems:'center',gap:12,width:'100%',padding:'11px 14px',border:'none',borderBottom:'0.5px solid rgba(0,0,0,0.06)',background:'#fff',cursor:'pointer',textAlign:'left'}}><div style={{width:30,height:30,borderRadius:8,background:'#F2F4F7',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><i className="ti ti-refresh" style={{fontSize:15,color:'#555'}}/></div><span style={{fontSize:13,color:'#333'}}>Odśwież</span></button>}
       {!linkUser&&<button onClick={()=>{handleLogout();setMobileMenuOpen(false);}} style={{display:'flex',alignItems:'center',gap:12,width:'100%',padding:'11px 14px',border:'none',background:'#fff',cursor:'pointer',color:'#A32D2D',borderTop:'1px solid rgba(0,0,0,0.08)'}}>
         <div style={{width:30,height:30,borderRadius:8,background:'#FCEBEB',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><i className="ti ti-logout" style={{fontSize:15,color:'#A32D2D'}}/></div>
         <span style={{fontSize:13}}>Wyloguj się</span>
@@ -14900,8 +14900,8 @@ function App({linkUser}){
 
 
     <main style={C.main}>
-      {spedLimited&&isMobUi?<button data-testid="sped-fab" aria-label="Menu" onClick={()=>setMobileMenuOpen(p=>!p)} style={{position:'fixed',left:10,bottom:10,zIndex:1003,width:40,height:40,minHeight:40,borderRadius:'50%',border:'1px solid rgba(255,255,255,.22)',background:'rgba(20,34,52,.72)',backdropFilter:'blur(8px)',WebkitBackdropFilter:'blur(8px)',color:'#E8EEF5',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',padding:0,boxShadow:'0 2px 10px rgba(0,0,0,.35)'}}><i className={'ti '+(isMobileMenuOpen?'ti-x':'ti-menu-2')} style={{fontSize:18}}/></button>:null}
-      {!(spedLimited&&isMobUi)&&<header style={C.topbar}>
+      {isMobUi?<button data-testid="sped-fab" aria-label="Menu" onClick={()=>setMobileMenuOpen(p=>!p)} style={{position:'fixed',right:12,bottom:12,zIndex:1003,width:56,height:56,minHeight:56,borderRadius:'50%',border:'1px solid rgba(255,255,255,.22)',background:'rgba(20,34,52,.72)',backdropFilter:'blur(8px)',WebkitBackdropFilter:'blur(8px)',color:'#E8EEF5',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',padding:0,boxShadow:'0 2px 10px rgba(0,0,0,.35)'}}><i className={'ti '+(isMobileMenuOpen?'ti-x':'ti-menu-2')} style={{fontSize:26}}/></button>:null}
+      {!isMobUi&&<header style={C.topbar}>
         <div style={{fontSize:13,color:'#888'}}>{cur?.label}</div>
         <div style={{display:'flex',alignItems:'center',gap:6}}>
           <span style={{fontSize:9,color:'#c00',fontFamily:'monospace'}} className="tm-mobile-only">r7</span>
