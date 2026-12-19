@@ -1620,7 +1620,7 @@ const tmHydrate=async(key,item)=>{
 const MOD_TABLES={
   dashboard:['tm_drivers','tm_vehicles','tm_repairs','tm_insurance','tm_orders','tm_invoices','tm_trips','tm_todos','tm_fines'],
   kadry:['tm_drivers','tm_payroll','tm_vehicles','tm_trips','tm_tacho_downloads','tm_fines'],
-  vehicles:['tm_vehicles','tm_trips','tm_fuel_records','tm_repairs','tm_insurance','tm_drivers'],
+  vehicles:['tm_vehicles','tm_trips','tm_fuel_records','tm_repairs','tm_insurance','tm_drivers','tm_fines'],
   repairs:['tm_repairs','tm_vehicles'],
   fuel:['tm_fuel_records','tm_trips','tm_vehicles'],
   orders:['tm_orders','tm_invoices','tm_contractors','tm_drivers','tm_trips','tm_vehicles','tm_overpayments'],
@@ -3260,7 +3260,7 @@ const DriverGrid=({rows,setDrivers,onEdit,onDelete,onAdd})=>{
     {imiOpen&&(()=>{const dd=rows.find(x=>x.id===imiOpen.id);return dd?<ImiQuickModal key={dd.id+(imiOpen.files?'f':'')} driver={dd} initialFiles={imiOpen.files} setDrivers={setDrivers} onClose={()=>setImiOpen(null)}/>:null;})()}
   </div>);
 };
-const Drivers=({db,restricted,nav,viewOnly,meName})=>{
+const Drivers=({db,restricted,nav,viewOnly,meName,only,embedded})=>{
   const [drivers,setDrivers]=db.drivers;
   const [spedDoc,setSpedDoc]=useState(null);
   const [modal,setModal]=useState(null);
@@ -3388,8 +3388,8 @@ const Drivers=({db,restricted,nav,viewOnly,meName})=>{
 
   if(viewOnly){
     return(<div>
-      <h1 style={{fontSize:18,fontWeight:500,margin:'0 0 14px'}}>Kierowcy</h1>
-      <DriverTiles viewOnly rows={drivers.filter(drvIsActive)} cfg={{}} gpsMap={drvGpsMap} hasGps={!!drvGpsUrl} eurRate={drvEur} onOpenChat={nav&&nav.chat} onGoGps={nav&&nav.gps} trips={(db.trips||[[]])[0]} fines={(db.fines||[[]])[0]} onGoTrip={nav&&nav.trip} onGoDriverTrips={nav&&nav.driverTrips} onGoDriverFines={nav&&nav.driverFines} onOpen={()=>{}} onOpenDocs={d=>setSpedDoc(d)}/>
+      {!embedded&&<h1 style={{fontSize:18,fontWeight:500,margin:'0 0 14px'}}>Kierowcy</h1>}
+      <DriverTiles viewOnly rows={drivers.filter(drvIsActive).filter(d=>!only||only(d))} cfg={{}} gpsMap={drvGpsMap} hasGps={!!drvGpsUrl} eurRate={drvEur} onOpenChat={nav&&nav.chat} onGoGps={nav&&nav.gps} trips={(db.trips||[[]])[0]} fines={(db.fines||[[]])[0]} onGoTrip={nav&&nav.trip} onGoDriverTrips={nav&&nav.driverTrips} onGoDriverFines={nav&&nav.driverFines} onOpen={()=>{}} onOpenDocs={d=>setSpedDoc(d)}/>
       {spedDoc&&<DrvSpedWindow driver={spedDoc} me={meName||'Spedytor'} onClose={()=>setSpedDoc(null)}/>}
     </div>);
   }
@@ -3672,8 +3672,9 @@ const useGpsMileage=url=>{
   return map;
 };
 const fmtKm=n=>Number(n).toLocaleString('pl-PL').replace(/ /g,' ');
-const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps})=>{
+const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
   const [vehicles,setVehicles]=db.vehicles;
+  const [drvOpen,setDrvOpen]=useState(null);const [noTripOpen,setNoTripOpen]=useState(false);
   const [vSettings]=db.settings;
   const gpsUrl=((vSettings&&vSettings.gps_url)||'').trim();
   const gpsMap=useGpsMileage(gpsUrl);
@@ -3699,6 +3700,8 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps})=>{
     const p=by('zaplanowany',1)[0];if(p)return{t:p,kind:'planned'};
     const e=by('zakończony',-1)[0];return e?{t:e,kind:'done'}:null;
   };
+  const noTripDrivers=useMemo(()=>{const busy=new Set((vTripsAll||[]).filter(t=>!t.deleted&&(t.status==='aktywny'||t.status==='zaplanowany')&&t.driver_name).map(t=>String(t.driver_name).trim()));
+    return ((db.drivers&&db.drivers[0])||[]).filter(d=>!d.deleted&&drvIsActive(d)&&(d.status||'aktywny')==='aktywny'&&!busy.has(((d.first_name||'')+' '+(d.last_name||'')).trim()));},[vTripsAll,db.drivers&&db.drivers[0]]);
   // Status z GPS: jazda / postój ze stacyjką włączoną / postój z wyłączoną / offline
   const gpsStatus=reg=>{
     const g=gpsMap[gpsNorm(reg)];const r=g&&g.raw;if(!r)return null;
@@ -3716,7 +3719,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps})=>{
   const [odoEdit,setOdoEdit]=useState(null);
   const saveOdo=()=>{const km=parseInt(String(odoEdit.val).replace(/[^\d]/g,''));if(!(km>0))return;
     setVehicles(p=>p.map(v=>v.id===odoEdit.id?{...v,manual_odo:{km,date:today()}}:v));setOdoEdit(null);};
-  const odoBtn=v=><button data-testid="odo-edit" title="Ustaw stan licznika ręcznie" style={{...C.btn,padding:'1px 5px',fontSize:11,marginLeft:6,verticalAlign:'middle'}} onClick={e=>{e.stopPropagation();const o=vehOdo(v.registration);setOdoEdit({id:v.id,reg:v.registration,val:o&&o.km?String(o.km):''});}}><i className="ti ti-pencil"/></button>;
+  const odoBtn=v=>limited?null:<button data-testid="odo-edit" title="Ustaw stan licznika ręcznie" style={{...C.btn,padding:'1px 5px',fontSize:11,marginLeft:6,verticalAlign:'middle'}} onClick={e=>{e.stopPropagation();const o=vehOdo(v.registration);setOdoEdit({id:v.id,reg:v.registration,val:o&&o.km?String(o.km):''});}}><i className="ti ti-pencil"/></button>;
   const [selId,setSelId]=useState(null);
   const [ckTrip,setCkTrip]=useState(null);
   const [insurance,setInsurance]=db.insurance;
@@ -3824,7 +3827,15 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps})=>{
     setInsFileLoading(false);e.target.value='';
   };
   return(<div>
-    {!selId&&<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><h1 style={{fontSize:18,fontWeight:500,margin:0}}>Pojazdy</h1><button data-testid="veh-add" style={C.btnP} onClick={()=>{setForm({});setModal('add')}}><i className="ti ti-plus"/> Dodaj pojazd</button></div>}
+    {!selId&&<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><h1 style={{fontSize:18,fontWeight:500,margin:0}}>Pojazdy</h1>{limited?<button data-testid="veh-notrip" style={C.btn} onClick={()=>setNoTripOpen(true)}><i className="ti ti-user-question"/> Kierowcy bez wyjazdu ({noTripDrivers.length})</button>:<button data-testid="veh-add" style={C.btnP} onClick={()=>{setForm({});setModal('add')}}><i className="ti ti-plus"/> Dodaj pojazd</button>}</div>}
+    {limited&&noTripOpen&&<Modal title="Kierowcy bez wyjazdu" onClose={()=>setNoTripOpen(false)}>
+      <div style={{fontSize:11,opacity:.7,marginBottom:8}}>Aktywni kierowcy, którzy nie mają teraz aktywnego ani zaplanowanego wyjazdu. Kliknij, aby zobaczyć kartę i dokumenty.</div>
+      {noTripDrivers.length===0&&<div style={{fontSize:12,opacity:.6}}>Każdy aktywny kierowca ma wyjazd.</div>}
+      <div data-testid="notrip-list" style={{display:'flex',flexDirection:'column',gap:6}}>{noTripDrivers.map(d=>{const nm=((d.first_name||'')+' '+(d.last_name||'')).trim();return<button key={d.id} type="button" data-testid="notrip-item" style={{...C.btn,justifyContent:'flex-start',textAlign:'left',padding:'8px 12px',fontSize:13}} onClick={()=>{setNoTripOpen(false);setDrvOpen(nm);}}><i className="ti ti-user"/> {nm}</button>;})}</div>
+    </Modal>}
+    {limited&&drvOpen&&<Modal xl title={drvOpen} onClose={()=>setDrvOpen(null)}>
+      <Drivers embedded viewOnly db={db} meName={meName} nav={{chat:onOpenChat,gps:onGoToGps}} only={d=>((d.first_name||'')+' '+(d.last_name||'')).trim()===drvOpen}/>
+    </Modal>}
     {!selId&&<div data-testid="veh-grid" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(250px,1fr))',gap:12}}>
       {vehicles.slice().sort((a,b)=>(a.registration||'').localeCompare(b.registration||'')).map(v=>{
         const vi=getI(v.registration);const {oc,ac,tech}=insCoverage(vi);
@@ -3841,7 +3852,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps})=>{
           {(()=>{const ti=tripInfo(v.registration);if(!ti)return<div data-testid="veh-driver" style={{fontSize:11,opacity:.5,marginTop:8}}>brak wyjazdów</div>;
             const t=ti.t;const lab=ti.kind==='active'?'W trasie':ti.kind==='planned'?'Zaplanowany':'Ostatni wyjazd';
             return<div data-testid="veh-driver" style={{marginTop:8,fontSize:12}}>
-              <div style={{fontWeight:600}}><i className="ti ti-user" style={{marginRight:4,fontSize:13,opacity:.7}}/>{t.driver_name||'bez kierowcy'}</div>
+              <div style={{fontWeight:600}}><i className="ti ti-user" style={{marginRight:4,fontSize:13,opacity:.7}}/>{limited&&t.driver_name?<span data-testid="veh-driver-link" title="Karta i dokumenty kierowcy" onClick={e=>{e.stopPropagation();setDrvOpen(t.driver_name);}} style={{cursor:'pointer',textDecoration:'underline',color:'#185FA5'}}>{t.driver_name}</span>:(t.driver_name||'bez kierowcy')}</div>
               <div style={{fontSize:10,opacity:.7,marginTop:1}}><span style={{...bdg(ti.kind==='active'?'green':ti.kind==='planned'?'amber':'gray'),fontSize:9,padding:'0 5px',marginRight:5}}>{lab}</span>{t.start_date||'?'} → {t.end_date||(ti.kind==='done'?'?':'w trasie')}</div>
             </div>;})()}
           <div data-testid="veh-odo" style={{marginTop:8,fontSize:15,fontWeight:600}}>
@@ -14473,7 +14484,8 @@ function App({linkUser}){
   const profile=currentUser?.profile||{role:'admin',modules:MODS.map(m=>m.id)};
   const isAdmin=!currentUser||!currentUser.profile||profile.role==='admin';
   const allowedModules=isAdmin?MODS.map(m=>m.id):(profile.modules||['dashboard','orders','trips']);
-  const visibleMods=MODS.filter(m=>allowedModules.includes(m.id));
+  const isSpedAcc=!isAdmin&&(profile.modules||[]).includes('kadry')&&(profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator');
+  const visibleMods=MODS.filter(m=>allowedModules.includes(m.id)&&!(isSpedAcc&&m.id==='kadry')); // spedytor: bez zakładki Kadry (dane kierowców w Pojazdach)
 
   useEffect(()=>{
     if(currentUser&&!visibleMods.find(m=>m.id===active)&&visibleMods.length>0){
@@ -14525,7 +14537,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r218</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-19-r219</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -14594,8 +14606,8 @@ function App({linkUser}){
       </header>
       <div style={C.content} className="tm-content">
         {active==='dashboard'&&<Dashboard db={effectiveDb}/>}
-        {active==='kadry'&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} meName={profile.full_name||''} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
-        {active==='vehicles'&&<Vehicles db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
+        {active==='kadry'&&!spedLimited&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} meName={profile.full_name||''} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
+        {active==='vehicles'&&<Vehicles limited={spedLimited} meName={profile.full_name||''} db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
         {active==='repairs'&&<Repairs db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
         {active==='orders'&&<Orders limited={spedLimited} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}

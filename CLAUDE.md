@@ -13,3 +13,5 @@ datę doręczenia dokumentów z faktury (`delivery_date`, pomarańczowa kropka; 
 
 ## Spedytor a dokumenty pracowników (r218)
 Reguły w `DA_RULES` (index.html): IMI, świadectwo, karta kierowcy, dane podstawowe — bez ograniczeń; prawo jazdy i paszport/dowód — otwarcie z automatu, ale rejestrowane w tabeli `doc_access_log` (admin widzi historię w oknie kierowcy); umowy i urząd pracy — tylko informacja że są; zasady pobytu — dane tak, plik tylko gdy admin zaznaczy `sped_access.residence`; inne dokumenty — tylko gdy `sped_access.docs`; status — bez stawki i notatek. Gdy rejestr się nie zapisze, dostęp jest wstrzymany.
+
+Spedytor nie widzi zakładki Kadry (moduł `kadry` zostaje w jego uprawnieniach tylko do rozpoznania konta). Karty i dokumenty kierowców otwiera w Pojazdach: klik w imię kierowcy na kafelku pojazdu lub przycisk „Kierowcy bez wyjazdu”. W Pojazdach nie dodaje pojazdów i nie edytuje przebiegu.
