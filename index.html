@@ -732,9 +732,26 @@ const CourseEditor=({init,onClose,onSend})=>{
     </div></div>;
 };
 
-const CoursePanel=({cfg,api,crs,store,onEdit,seenKey})=>{
+const crsEtaMsg={no_gps:'brak adresu GPS w Ustawieniach',no_vehicle:'kierowca nie ma aktywnego wyjazdu z pojazdem',no_pos:'brak pozycji pojazdu w GPS',geo_fail:'nie rozpoznano adresu punktu',err:'nie udało się policzyć trasy'};
+const fmtDur=sec=>{const m=Math.round(sec/60);return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';};
+const fmtArrive=at=>{const d=new Date(at),n=new Date();const hm=d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});return dayKey(d)===dayKey(n)?hm:d.toLocaleDateString('pl-PL',{weekday:'short',day:'numeric',month:'numeric'})+' '+hm;};
+// okno godzin punktu (np. 08:00-12:00 lub 14:30) + data → koniec okna jako timestamp; null gdy brak danych
+const crsWindowEnd=p=>{if(!p||!p.date||!p.time)return null;const m=String(p.time).match(/(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})/)||String(p.time).match(/(\d{1,2})[:.](\d{2})()()/);if(!m)return null;const h=m[3]?+m[3]:+m[1],mi=m[3]?+m[4]:+m[2];const d=new Date(p.date+'T'+String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0')+':00');return isNaN(d)?null:d.getTime();};
+function useEta(cfg,driverName,cp){
+  const [eta,setEta]=useState(null);
+  const addr=cp&&cp.address;const on=!!(cfg.eta&&addr&&(cp.st==='todo'||cp.st==='enroute'));
+  useEffect(()=>{
+    if(!on){setEta(null);return;}let dead=false;
+    const run=async()=>{try{const r=await cfg.eta(driverName,addr);if(!dead)setEta(r);}catch(e){if(!dead)setEta({ok:false,reason:'err'});}};
+    run();const t=setInterval(()=>{if(!document.hidden)run();},90000);
+    return()=>{dead=true;clearInterval(t);};
+  },[on,addr,driverName,cp&&cp.id]);
+  return on?eta:null;
+}
+const CoursePanel=({cfg,api,crs,store,onEdit,seenKey,driverName})=>{
   const L=crsL(cfg);const isDrv=cfg.role==='driver';
   const [open,setOpen]=useState(false);const [openPt,setOpenPt]=useState(null);const [lb,setLb]=useState(null);const [busy,setBusy]=useState('');
+  const eta=useEta(cfg,driverName,!isDrv&&crs&&crs.cur>=0?crs.points[crs.cur]:null);
   const seen=useMemo(()=>{try{return Number(localStorage.getItem(LS_PREFIX+'crs_seen:'+seenKey)||0);}catch(e){return 0;}},[seenKey,crs&&crs.rev,open]);
   useEffect(()=>{if(crs&&isDrv&&(open||seen===0)){try{localStorage.setItem(LS_PREFIX+'crs_seen:'+seenKey,String(crs.rev));}catch(e){}}},[open,crs&&crs.rev,crs&&crs.cid]);
   if(!crs)return null;
@@ -766,7 +783,8 @@ const CoursePanel=({cfg,api,crs,store,onEdit,seenKey})=>{
       <div style={{width:34,height:34,borderRadius:10,background:crs.finished?'#2E9E55':'#2F7DE1',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:18,flexShrink:0}}>{crs.finished?'✓':'📋'}</div>
       <div style={{flex:1,minWidth:0}}>
         <div style={{fontSize:13,fontWeight:700,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{L.course}{crs.ref?' '+crs.ref:''} · {cp?`${L.point} ${crs.cur+1} ${L.of} ${n}`:L.allDone}{changed&&<span data-testid="course-changed" style={{marginLeft:6,background:'#D98A0B',color:'#fff',borderRadius:8,padding:'1px 7px',fontSize:11}}>{L.changed}</span>}</div>
-        {cp&&<div style={{fontSize:12,color:K.sub,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}><b style={{color:cp.type==='unload'?'#4CC77B':'#5AA2FF'}}>{typeL(cp)}</b> · {chip(cp,crs.cur)}{!isDrv&&cp['t_'+cp.st]===undefined&&cp.t[cp.st]?<span> · {crsAgo(cp.t[cp.st])}</span>:null} · {cp.address}</div>}
+        {cp&&<div style={{fontSize:12,color:K.sub,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}><b style={{color:cp.type==='unload'?'#4CC77B':'#5AA2FF'}}>{typeL(cp)}</b> · {chip(cp,crs.cur)}{!isDrv&&cp.t[cp.st]?<span> · {crsAgo(cp.t[cp.st])}</span>:null} · {cp.address}</div>}
+        {!isDrv&&eta&&eta.ok&&<div data-testid="course-eta-bar" style={{fontSize:12,fontWeight:700,color:K.text}}>⏱ {eta.approx?'~':''}{fmtDur(eta.sec)} · {Math.round(eta.km)} km · przyjazd {eta.approx?'~':''}{fmtArrive(eta.arriveAt)}</div>}
       </div>
       {isDrv&&cp&&<a data-testid="course-nav-bar" href={crsNavUrl(cp.address)} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()} style={{background:K.green,color:'#fff',textDecoration:'none',fontWeight:700,fontSize:14,borderRadius:9,padding:'9px 12px',display:'flex',alignItems:'center',gap:6,flexShrink:0}}><Icon n="route" size={18}/>{L.nav}</a>}
       <span style={{fontSize:16,color:K.sub,flexShrink:0}}>{open?'▲':'▼'}</span>
@@ -775,6 +793,20 @@ const CoursePanel=({cfg,api,crs,store,onEdit,seenKey})=>{
       {!isDrv&&<div style={{display:'flex',gap:6,marginBottom:8}}>
         <button data-testid="course-edit" onClick={onEdit} style={{flex:1,background:'var(--m-surface2,#EEF1F3)',border:'none',borderRadius:8,padding:'9px',fontSize:13,fontWeight:600,cursor:'pointer'}}>✏️ Zmień trasę</button>
         {!crs.finished&&<button data-testid="course-end" onClick={endCourse} style={{flex:1,background:'var(--m-surface2,#EEF1F3)',border:'none',borderRadius:8,padding:'9px',fontSize:13,fontWeight:600,cursor:'pointer'}}>🏁 Zakończ kurs</button>}</div>}
+      {!isDrv&&cp&&<div data-testid="course-eta" style={{border:'2px solid '+(cp.type==='unload'?'#4CC77B':'#5AA2FF'),borderRadius:12,padding:'9px 11px',marginBottom:10}}>
+        <div style={{fontSize:12,color:K.sub,fontWeight:700}}>DO CELU · {typeL(cp).toUpperCase()} · PUNKT {crs.cur+1}/{n}</div>
+        <div style={{fontSize:14,marginTop:3,whiteSpace:'pre-wrap'}}>{cp.address}</div>
+        {(cp.date||cp.time)&&<div style={{fontSize:12.5,color:K.sub,marginTop:3}}>🕒 {L.win}: <b>{[cp.date,cp.time].filter(Boolean).join('  ')}</b></div>}
+        {(cp.st==='arrived'||cp.st==='working')?<div style={{marginTop:6,fontSize:13,fontWeight:700}}>📍 Kierowca jest na miejscu ({crsAgo(cp.t[cp.st])})</div>
+        :eta&&eta.ok?(()=>{const we=crsWindowEnd(cp);const late=we&&eta.arriveAt>we;return<div style={{marginTop:6}}>
+            <div style={{display:'flex',gap:14,flexWrap:'wrap',alignItems:'baseline'}}>
+              <span style={{fontSize:20,fontWeight:800}}>⏱ {eta.approx?'~':''}{fmtDur(eta.sec)}</span>
+              <span style={{fontSize:16,fontWeight:700}}>{Math.round(eta.km)} km</span>
+              <span style={{fontSize:15}}>przyjazd <b>{eta.approx?'~':''}{fmtArrive(eta.arriveAt)}</b></span></div>
+            {late&&<div data-testid="course-late" style={{marginTop:5,color:'#fff',background:'#D9534F',borderRadius:8,padding:'4px 9px',fontSize:12.5,fontWeight:700,display:'inline-block'}}>⚠ Przyjazd po oknie godzin punktu</div>}
+            <div style={{fontSize:11,color:K.sub,marginTop:5}}>{eta.online?(eta.speed>3?'Jedzie '+Math.round(eta.speed)+' km/h':'Stoi'):'⚠ pojazd offline — liczone z ostatniej pozycji'} · {eta.vehicle} · szacunek po drogach, bez przerw kierowcy{eta.approx?' (serwer tras niedostępny — odległość w linii prostej ×1,3)':''}</div></div>;})()
+        :<div style={{marginTop:6,fontSize:12.5,color:K.sub}}>{eta?'⏱ '+(crsEtaMsg[eta.reason]||crsEtaMsg.err):'⏱ Liczę czas i kilometry…'}</div>}
+      </div>}
       {isDrv&&cp&&<div data-testid="course-now" style={{border:'2px solid '+(cp.type==='unload'?'#2E9E55':'#2F7DE1'),borderRadius:12,padding:'10px 11px 12px',marginBottom:10}}>
         <div style={{fontSize:12,color:K.sub,fontWeight:700}}>{L.now.toUpperCase()}</div>
         <div style={{fontSize:16,fontWeight:700,marginTop:2}}>{typeL(cp)} · {chip(cp,crs.cur)}</div>
@@ -916,7 +948,7 @@ const Chat=({cfg,api,thread,title,subtitle,store,onBack,compactHeader})=>{
         <div style={{fontSize:11.5,opacity:0.85,display:'flex',alignItems:'center',gap:5}}><span style={{width:7,height:7,borderRadius:'50%',background:dot,display:'inline-block'}}/>{subtitle||statusTxt}{subtitle&&<span style={{opacity:0.8}}> · {statusTxt}</span>}</div>
       </div>
     </div>
-    {crs&&<CoursePanel cfg={cfg} api={api} crs={crs} store={store} seenKey={thread} onEdit={()=>setCourseForm({edit:true})}/>}
+    {crs&&<CoursePanel cfg={cfg} api={api} crs={crs} store={store} seenKey={thread} driverName={title} onEdit={()=>setCourseForm({edit:true})}/>}
     <div style={{position:'relative',flex:1,minHeight:0,display:'flex',flexDirection:'column'}}>
       <div ref={listRef} onScroll={onScroll} style={S.list}>
         {hasMore&&<div style={{textAlign:'center',marginBottom:8}}><button onClick={loadOlder} disabled={loadingOlder} style={{background:'var(--m-surface,#fff)',border:'none',borderRadius:14,padding:'6px 14px',fontSize:12,color:K.sub,cursor:'pointer',boxShadow:'0 1px 1px rgba(0,0,0,0.12)'}}>{loadingOlder?'Ładuję…':'Starsze wiadomości'}</button></div>}
@@ -1369,7 +1401,7 @@ window.StarMessenger={Host,threadKey,version:VERSION,sendRouteTo,_norm:norm};
 <script type="text/plain" id="app-src">
 
 
-const {useState,useEffect,useRef,useMemo}=React;
+const {useState,useEffect,useRef,useMemo,useCallback}=React;
 // Zapamiętywanie filtrów/zakładek: wartość przeżywa przejście do innego modułu (i odświeżenie strony w tej sesji)
 const __ps={};
 const usePS=(key,init)=>{
@@ -14874,11 +14906,43 @@ const DriverPortal=({token,lang,onSection})=>{
 
 
 // MESSENGER: adapter — jedyne miejsce, w którym aplikacja przekazuje dane do modułu komunikatora
+
+// KURS w czacie: czas i km do bieżącego punktu (pozycja pojazdu z GPS → geokodowanie adresu → OSRM)
+let _crsFeed={t:0,url:'',arr:null};
+const crsGpsFeed=async url=>{
+  if(_crsFeed.arr&&_crsFeed.url===url&&Date.now()-_crsFeed.t<45000)return _crsFeed.arr;
+  const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error('gps HTTP '+r.status);
+  const j=await r.json();const arr=(Array.isArray(j)?j:(j&&Array.isArray(j.data)?j.data:[])).filter(v=>v&&typeof v.latitude==='number'&&typeof v.longitude==='number');
+  _crsFeed={t:Date.now(),url,arr};return arr;
+};
+const crsGeoMem={};
+const crsGeo=async addr=>{
+  const k='crs_geo:'+addr;if(crsGeoMem[k])return crsGeoMem[k];
+  try{const c=localStorage.getItem(k);if(c){crsGeoMem[k]=JSON.parse(c);return crsGeoMem[k];}}catch(e){}
+  const parts=String(addr).split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
+  const tries=[...new Set([String(addr).replace(/\s*\n\s*/g,', '),parts.slice(-3).join(', '),parts.slice(-2).join(', ')])].filter(Boolean);
+  let res=null;
+  for(const q of tries){const g=await dspGeocode(q);if(g&&!g.fail){res=g;break;}}
+  const o=res||{fail:true};crsGeoMem[k]=o;try{localStorage.setItem(k,JSON.stringify(o));}catch(e){}
+  return o;
+};
+const crsEta=async(ctx,driverName,address)=>{
+  if(!ctx.gpsUrl)return{ok:false,reason:'no_gps'};
+  const t=(ctx.trips||[]).find(t=>!t.deleted&&t.status==='aktywny'&&t.driver_name===driverName&&t.vehicle_reg);
+  if(!t)return{ok:false,reason:'no_vehicle'};
+  const arr=await crsGpsFeed(ctx.gpsUrl);const v=arr.find(x=>gpsNorm(x.plate)===gpsNorm(t.vehicle_reg));
+  if(!v)return{ok:false,reason:'no_pos'};
+  const g=await crsGeo(address);if(!g||g.fail)return{ok:false,reason:'geo_fail'};
+  const r=await dspRoute({lat:v.latitude,lon:v.longitude},g);
+  return{ok:true,km:r.km,sec:r.sec,approx:r.approx,arriveAt:Date.now()+r.sec*1000,speed:Number(v.speed)||0,online:v.online!==false,vehicle:t.vehicle_reg};
+};
 const MessengerHostDispatcher=({db,profile,visible,onUnread})=>{
+  const etaCtx=useRef({});etaCtx.current={gpsUrl:(((db.settings&&db.settings[0])||{}).gps_url||'').trim(),trips:(db.trips&&db.trips[0])||[]};
+  const etaFn=useCallback((name,addr)=>crsEta(etaCtx.current,name,addr),[]);
   const drivers=db.drivers[0]||[];
   const contacts=useMemo(()=>drivers.filter(d=>!d.deleted).map(d=>`${d.first_name||''} ${d.last_name||''}`.trim()).filter(Boolean).map(name=>({name,key:StarMessenger.threadKey(name)})),[JSON.stringify(drivers.map(d=>[d.id,d.first_name,d.last_name,d.deleted]))]);
   const activeKeys=useMemo(()=>[...new Set(((db.trips&&db.trips[0])||[]).filter(t=>!t.deleted&&t.status==='aktywny'&&t.driver_name).map(t=>StarMessenger.threadKey(t.driver_name)))].sort(),[JSON.stringify(((db.trips&&db.trips[0])||[]).map(t=>[t.driver_name,t.status,t.deleted]))]);
-  const cfg=useMemo(()=>({sbUrl:SB_URL,sbKey:SB_KEY,role:'dispatcher',selfName:profile.full_name||(profile.email||'').split('@')[0]||'Spedytor',contacts,vapidPublicKey:MSG_VAPID_PUBLIC||undefined,swUrl:MSG_SW_URL,translate:msgTranslate,canDelete:profile.role==='admin',activeKeys}),[contacts,activeKeys.join('|'),profile.role,profile.full_name,profile.email]);
+  const cfg=useMemo(()=>({sbUrl:SB_URL,sbKey:SB_KEY,role:'dispatcher',selfName:profile.full_name||(profile.email||'').split('@')[0]||'Spedytor',contacts,vapidPublicKey:MSG_VAPID_PUBLIC||undefined,swUrl:MSG_SW_URL,translate:msgTranslate,canDelete:profile.role==='admin',activeKeys,eta:etaFn}),[contacts,activeKeys.join('|'),profile.role,profile.full_name,profile.email]);
   return <StarMessenger.Host config={cfg} visible={visible} onUnread={onUnread}/>;
 };
 
@@ -15079,7 +15143,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-20-r258</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-20-r259</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
