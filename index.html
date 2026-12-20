@@ -10968,6 +10968,7 @@ const SettingsSection=({id,icon,title,color,children,defaultOpen=false})=>{
   </div>;
 };
 const Settings=({db,currentUser,isAdmin})=>{
+  const [gpsRaw,setGpsRaw]=useState(null);
   const [settings,setSettings]=db.settings;
   const [company]=db.company;
   const [trips,setTrips]=db.trips;
@@ -11182,7 +11183,25 @@ const Settings=({db,currentUser,isAdmin})=>{
     <Section id="gps" icon="ti-map-2" title="GPS — adres API (MyTracko)" color="#185FA5">
       <div style={{fontSize:11,color:'#555',marginBottom:10}}>Link udostępnienia z MyTracko (Cockpit → Udostępnij). Można go zmienić w dowolnym momencie — zakładka GPS użyje nowego adresu po zapisaniu.</div>
       <input style={C.inp} placeholder="https://api.mytracko.pl/api/v1/shares/preview/..." value={loc.gps_url||''} onChange={e=>setLoc(p=>({...p,gps_url:e.target.value.trim()}))}/>
-      <div style={{display:'flex',gap:8,marginTop:8}}><button style={C.btnP} onClick={save}><i className="ti ti-device-floppy"/> Zapisz adres</button></div>
+      <div style={{display:'flex',gap:8,marginTop:8,flexWrap:'wrap'}}><button style={C.btnP} onClick={save}><i className="ti ti-device-floppy"/> Zapisz adres</button>
+        <button data-testid="gps-raw-btn" style={C.btn} disabled={gpsRaw&&gpsRaw.busy} onClick={async()=>{
+          const u=(loc.gps_url||'').trim();if(!u){setGpsRaw({err:'Wpisz najpierw adres API.'});return;}
+          setGpsRaw({busy:true});
+          try{const r=await fetch(u,{cache:'no-store'});const t=await r.text();let j=null;try{j=JSON.parse(t);}catch(e){}
+            if(!r.ok){setGpsRaw({err:'HTTP '+r.status+' — '+t.slice(0,300)});return;}
+            const arr=Array.isArray(j)?j:(j&&Array.isArray(j.data)?j.data:null);
+            if(!arr){setGpsRaw({err:'Nieoczekiwany format: '+t.slice(0,600)});return;}
+            const keys=[...new Set(arr.flatMap(v=>Object.keys(v||{})))];
+            setGpsRaw({n:arr.length,keys,sample:arr[0],top:j&&!Array.isArray(j)?Object.keys(j):null});
+          }catch(e){setGpsRaw({err:'Błąd: '+e.message});}
+        }}><i className="ti ti-code"/> {gpsRaw&&gpsRaw.busy?'Pobieram…':'Pokaż surowe dane GPS'}</button></div>
+      {gpsRaw&&!gpsRaw.busy&&<div data-testid="gps-raw" style={{marginTop:10,background:'#F2F4F7',borderRadius:8,padding:'10px 12px',fontSize:11,color:'#222'}}>
+        {gpsRaw.err?<div style={{color:'#A32D2D',whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{gpsRaw.err}</div>:<>
+          <div style={{marginBottom:6}}><b>Pojazdów w odpowiedzi:</b> {gpsRaw.n}</div>
+          <div style={{marginBottom:6}}><b>Dostępne pola:</b> {gpsRaw.keys.join(', ')}</div>
+          <div style={{fontWeight:600,marginBottom:3}}>Przykładowy pojazd (zrób zrzut ekranu tego pola):</div>
+          <pre style={{margin:0,whiteSpace:'pre-wrap',wordBreak:'break-word',fontSize:10.5,maxHeight:320,overflow:'auto'}}>{JSON.stringify(gpsRaw.sample,null,2)}</pre></>}
+      </div>}
     </Section>
 
     <Section id="parcel" icon="ti-package" title="Paczkomaty — treść instrukcji dla kierowcy" color="#185FA5">
@@ -15187,7 +15206,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-20-r260</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-20-r261</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
