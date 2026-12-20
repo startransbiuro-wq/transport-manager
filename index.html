@@ -366,7 +366,60 @@ const routeNavUrl=(r,onlyDest)=>{
   return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+enc(r.to)+(wps.length?'&waypoints='+wps.map(enc).join('%7C'):'');
 };
 const routeBody=r=>['📦 ZLECENIE'+(r.ref?' '+r.ref:''),'Załadunek: '+r.from,...(r.via&&r.via.length?['Przez: '+r.via.join(' → ')]:[]),'Rozładunek: '+r.to,...(r.note?[r.note]:[])].join('\n');
-const preview=m=>m.meta&&m.meta.parcel?'📮 Kod do paczkomatu':m.meta&&m.meta.route?('📦 Zlecenie: '+m.meta.route.to):m.kind==='image'?('📷 '+(m.body||'Zdjęcie')):m.kind==='location'?'📍 Lokalizacja':(m.body||'');
+const preview=m=>m.meta&&m.meta.course?('📋 Kurs'+(m.meta.course.ref?' '+m.meta.course.ref:'')+' ('+(m.meta.course.points||[]).length+' pkt)'):m.meta&&m.meta.parcel?'📮 Kod do paczkomatu':m.meta&&m.meta.route?('📦 Zlecenie: '+m.meta.route.to):m.kind==='image'?('📷 '+(m.body||'Zdjęcie')):m.kind==='location'?'📍 Lokalizacja':(m.body||'');
+
+
+/* ───────────────────────── KURS w czacie: punkty trasy, statusy, zdjęcia CMR/towaru ─────────────────────────
+ * Nic nie wymaga zmian w bazie: kurs to zwykłe wiadomości z polem meta.
+ *   karta kursu  : meta {cid, course:{ref,rev,note,points:[{id,type,address,date,time,note}]}}
+ *   zmiana stanu : meta {cid, cev:{pid, ev:'enroute'|'arrived'|'working'|'done'|'end'}}
+ *   zdjęcie      : kind=image, meta {cid, cph:{pid, kind:'cmr'|'cargo'}, path…}
+ * Stan kursu liczony jest z tych wiadomości (kto i kiedy zmienił status = historia w czacie).            */
+const CRS_UI={
+  pl:{course:'Kurs',point:'Punkt',of:'z',load:'Załadunek',unload:'Rozładunek',nav:'Nawiguj',route:'Cała trasa',now:'Teraz',
+    ev:{todo:'czeka',enroute:'w drodze',arrived:'na miejscu',working_load:'trwa załadunek',working_unload:'trwa rozładunek',done:'zakończony'},
+    set:{enroute:'Jadę na miejsce',arrived:'Jestem na miejscu',working_load:'Trwa załadunek',working_unload:'Trwa rozładunek'},
+    cmr:'CMR',cargo:'Towar',addCmr:'Zdjęcie CMR',addCargo:'Zdjęcie towaru',finishL:'Zakończ załadunek',finishU:'Zakończ rozładunek',
+    needCmr:'Brak zdjęcia CMR dla tego punktu. Zakończyć mimo to?',changed:'Spedytor zmienił trasę',locked:'Nawigacja włączy się po zakończeniu poprzedniego punktu.',
+    allDone:'Kurs zakończony',win:'Godzina / okno',noPhotos:'brak zdjęć',ended:'Kurs zakończony',show:'Pokaż',hide:'Zwiń',notStarted:'jeszcze nie ruszył'},
+  ru:{course:'Рейс',point:'Пункт',of:'из',load:'Погрузка',unload:'Разгрузка',nav:'Навигация',route:'Весь маршрут',now:'Сейчас',
+    ev:{todo:'ожидает',enroute:'в пути',arrived:'на месте',working_load:'идёт погрузка',working_unload:'идёт разгрузка',done:'завершено'},
+    set:{enroute:'Еду на место',arrived:'Я на месте',working_load:'Идёт погрузка',working_unload:'Идёт разгрузка'},
+    cmr:'CMR',cargo:'Груз',addCmr:'Фото CMR',addCargo:'Фото груза',finishL:'Завершить погрузку',finishU:'Завершить разгрузку',
+    needCmr:'Нет фото CMR для этого пункта. Завершить всё равно?',changed:'Диспетчер изменил маршрут',locked:'Навигация включится после завершения предыдущего пункта.',
+    allDone:'Рейс завершён',win:'Время / окно',noPhotos:'нет фото',ended:'Рейс завершён',show:'Показать',hide:'Свернуть',notStarted:'ещё не выехал'},
+  uk:{course:'Рейс',point:'Пункт',of:'з',load:'Завантаження',unload:'Розвантаження',nav:'Навігація',route:'Весь маршрут',now:'Зараз',
+    ev:{todo:'очікує',enroute:'в дорозі',arrived:'на місці',working_load:'триває завантаження',working_unload:'триває розвантаження',done:'завершено'},
+    set:{enroute:'Їду на місце',arrived:'Я на місці',working_load:'Триває завантаження',working_unload:'Триває розвантаження'},
+    cmr:'CMR',cargo:'Вантаж',addCmr:'Фото CMR',addCargo:'Фото вантажу',finishL:'Завершити завантаження',finishU:'Завершити розвантаження',
+    needCmr:'Немає фото CMR для цього пункту. Завершити все одно?',changed:'Диспетчер змінив маршрут',locked:'Навігація ввімкнеться після завершення попереднього пункту.',
+    allDone:'Рейс завершено',win:'Час / вікно',noPhotos:'немає фото',ended:'Рейс завершено',show:'Показати',hide:'Згорнути',notStarted:'ще не виїхав'},
+};
+const crsL=cfg=>CRS_UI[cfg.uiLang]||CRS_UI[viewLangOf(cfg)]||CRS_UI.pl;
+const crsEvLabel=(p,L,ev)=>ev==='working'?(p.type==='unload'?L.ev.working_unload:L.ev.working_load):(L.ev[ev]||L.ev.todo);
+const crsColor=st=>({todo:'#98A4B3',enroute:'#5AA2FF',arrived:'#F0A83A',working:'#C58BE8',done:'#4CC77B'})[st]||'#98A4B3';
+const crsNavUrl=a=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+encodeURIComponent(a||'');
+const crsAgo=iso=>{if(!iso)return '';const m=Math.max(0,Math.round((Date.now()-ts(iso))/60000));return m<1?'przed chwilą':m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min';};
+const crsEvText=(m,crs,L)=>{
+  const e=m.meta.cev;if(e.ev==='end')return '🏁 '+L.ended;
+  const i=crs?crs.points.findIndex(p=>p.id===e.pid):-1;if(i<0)return m.body;const p=crs.points[i];
+  return `📍 ${L.point} ${i+1}/${crs.points.length} · ${p.type==='unload'?L.unload:L.load} — ${crsEvLabel(p,L,e.ev)}`;
+};
+const crsBuild=list=>{
+  let card=null;
+  list.forEach(m=>{const c=m.meta&&m.meta.course;if(!c||!m.meta.cid)return;const r=c.rev||1,pr=card?(card.meta.course.rev||1):0;
+    if(!card||m.meta.cid!==card.meta.cid&&ts(m.created_at)>ts(card.created_at)||m.meta.cid===card.meta.cid&&(r>pr||(r===pr&&ts(m.created_at)>ts(card.created_at))))card=m;});
+  if(!card)return null;
+  const cid=card.meta.cid,c=card.meta.course;
+  const pts=(c.points||[]).map(p=>({...p,st:'todo',t:{},photos:[]}));const by={};pts.forEach(p=>by[p.id]=p);
+  let ended=null,lastEv=card.created_at;
+  list.filter(m=>m.meta&&m.meta.cid===cid).sort((a,b)=>ts(a.created_at)-ts(b.created_at)).forEach(m=>{const me=m.meta;
+    if(me.cev){lastEv=m.created_at;if(me.cev.ev==='end'){ended=m.created_at;return;}const p=by[me.cev.pid];if(p&&p.st!=='done'){p.st=me.cev.ev;p.t[me.cev.ev]=m.created_at;}}
+    else if(me.cph){const p=by[me.cph.pid];if(p)p.photos.push({id:m.id||m.client_id,client_id:m.client_id,path:me.path,kind:me.cph.kind,at:m.created_at});}
+  });
+  const cur=pts.findIndex(p=>p.st!=='done');const finished=cur<0||!!ended;
+  return{cid,ref:c.ref||'',note:c.note||'',rev:c.rev||1,points:pts,cur:finished?-1:cur,finished,lastEv,cardMsg:card};
+};
 
 let _actx;
 const beep=()=>{try{_actx=_actx||new (window.AudioContext||window.webkitAudioContext)();const o=_actx.createOscillator(),g=_actx.createGain();o.frequency.value=880;g.gain.value=0.04;o.connect(g);g.connect(_actx.destination);o.start();o.stop(_actx.currentTime+0.12);}catch{}};
@@ -403,6 +456,15 @@ const makeApi=cfg=>{
     async del(id){
       const r=await fetch(`${rest}msg_messages?id=eq.${enc(id)}`,{method:'DELETE',headers:{...H,'Prefer':'return=representation'}});
       const rows=await j(r);if(!rows||!rows.length)throw new Error('Baza nie pozwala usuwać wiadomości (brak polityki DELETE na msg_messages).');
+    },
+    // KURS: ostatnia karta kursu w wątku oraz wszystkie wiadomości danego kursu (karta, zmiany stanu, zdjęcia)
+    async courseLastCard(thread){
+      const rows=await j(await fetch(`${rest}msg_messages?select=${MSG_COLS}&thread_id=eq.${enc(thread)}&meta->course=not.is.null&order=created_at.desc&limit=1`,{headers:H,cache:'no-store'}));
+      return rows&&rows[0]||null;
+    },
+    async courseMsgs(thread,cid){
+      const rows=await j(await fetch(`${rest}msg_messages?select=${MSG_COLS}&thread_id=eq.${enc(thread)}&meta->>cid=eq.${enc(cid)}&order=created_at.asc&limit=500`,{headers:H,cache:'no-store'}));
+      return rows||[];
     },
     async byClientId(cid){
       const rows=await j(await fetch(`${rest}msg_messages?select=${MSG_COLS}&client_id=eq.${enc(cid)}`,{headers:H}));return rows&&rows[0]||null;
@@ -570,6 +632,11 @@ const Bubble=({m,mine,showName,status,api,loadedSet,markLoaded,blobUrls,onRetry,
   return(<div style={{display:'flex',justifyContent:mine?'flex-end':'flex-start',marginBottom:3}}>
     <div style={{maxWidth:'80%',background:mine?K.bubbleMe:K.bubbleOther,borderRadius:mine?'10px 10px 2px 10px':'10px 10px 10px 2px',padding:'5px 8px 3px',boxShadow:'0 1px 0.5px rgba(11,20,26,0.13)',fontSize:15,lineHeight:1.35,wordBreak:'break-word'}}>
       {showName&&!mine&&<div style={{fontSize:11.5,fontWeight:700,color:K.greenDark,marginBottom:1}}>{m.sender_name}</div>}
+      {meta.course&&<div data-testid="course-card" style={{background:'var(--m-inset,rgba(0,0,0,0.05))',borderRadius:7,padding:'9px 11px',marginBottom:3,minWidth:240}}>
+        <div style={{fontWeight:700,fontSize:13.5}}>📋 {crsL(cfg).course}{meta.course.ref?' '+meta.course.ref:''}{(meta.course.rev||1)>1&&<span style={{fontWeight:400,color:K.sub,fontSize:11.5}}> · v{meta.course.rev}</span>}</div>
+        {(meta.course.points||[]).map((p,i)=><div key={p.id} style={{display:'flex',gap:7,marginTop:6,fontSize:13.5}}><b style={{width:18,flexShrink:0}}>{i+1}.</b><div style={{flex:1,minWidth:0}}><div style={{fontSize:11.5,fontWeight:700,color:p.type==='unload'?'#4CC77B':'#5AA2FF'}}>{p.type==='unload'?crsL(cfg).unload:crsL(cfg).load}{(p.date||p.time)?' · '+[p.date,p.time].filter(Boolean).join(' '):''}</div><div style={{whiteSpace:'pre-wrap'}}>{p.address}</div>{p.note&&<div style={{fontSize:12,color:K.sub}}>{p.note}</div>}</div></div>)}
+      </div>}
+      {meta.cph&&<div data-testid="photo-tag" style={{display:'inline-block',fontSize:11,fontWeight:700,color:'#fff',background:meta.cph.kind==='cmr'?'#2F7DE1':'#D98A0B',borderRadius:6,padding:'1px 7px',marginBottom:3}}>{meta.cph.kind==='cmr'?'CMR':crsL(cfg).cargo}</div>}
       {meta.parcel&&<div data-testid="parcel-badge" style={{fontWeight:700,fontSize:13,marginBottom:3}}>📮 Kod do paczkomatu</div>}
       {isImg&&<div style={{marginBottom:3}}>
         {canShow&&src?<img src={src} alt="" style={{display:'block',maxWidth:'100%',maxHeight:320,borderRadius:7}} onLoad={()=>markLoaded(m)} />
@@ -589,7 +656,7 @@ const Bubble=({m,mine,showName,status,api,loadedSet,markLoaded,blobUrls,onRetry,
         <a data-testid="route-nav" href={routeNavUrl(meta.route)} target="_blank" rel="noreferrer" style={{display:'flex',alignItems:'center',justifyContent:'center',gap:8,marginTop:10,background:K.green,color:'#fff',textDecoration:'none',fontWeight:700,fontSize:15,borderRadius:8,padding:'11px 12px'}}><Icon n="route" size={20}/> Nawiguj</a>
         <a data-testid="route-nav-dest" href={routeNavUrl(meta.route,true)} target="_blank" rel="noreferrer" style={{display:'block',textAlign:'center',marginTop:6,fontSize:12,color:K.blue,textDecoration:'none'}}>Tylko do rozładunku</a>
       </div>}
-      {m.body&&m.kind!=='location'&&!meta.route&&(needTr&&trText
+      {m.body&&m.kind!=='location'&&!meta.route&&!meta.course&&(needTr&&trText
         ?<><div data-testid="msg-tr" style={{whiteSpace:'pre-wrap'}}>{trText}</div><div data-testid="msg-orig" lang={meta.lang} style={{whiteSpace:'pre-wrap',fontSize:12,color:K.sub,borderTop:'1px solid var(--m-line,rgba(0,0,0,0.10))',marginTop:4,paddingTop:3}}>🌐 {m.body}</div></>
         :<div style={{whiteSpace:'pre-wrap'}}>{m.body}</div>)}
       <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:3,fontSize:10.5,color:K.sub,marginTop:1}}>
@@ -602,11 +669,157 @@ const Bubble=({m,mine,showName,status,api,loadedSet,markLoaded,blobUrls,onRetry,
 };
 
 /* ───────────────────────── okno rozmowy ───────────────────────── */
+
+/* ───────────────────────── KURS: hook, panel przypięty nad czatem, edytor trasy ───────────────────────── */
+function useCourse(api,thread,messages){
+  const [fetched,setFetched]=useState([]);
+  const lastCid=useRef('');
+  useEffect(()=>{
+    setFetched([]);lastCid.current='';if(!thread)return;let dead=false;
+    (async()=>{try{const c=await api.courseLastCard(thread);if(!c||dead)return;lastCid.current=c.meta.cid;const rows=await api.courseMsgs(thread,c.meta.cid);if(!dead)setFetched(rows);}catch(e){}})();
+    return()=>{dead=true;};
+  },[thread]);
+  const all=useMemo(()=>{
+    const map=new Map();
+    [...fetched,...messages.filter(m=>m.meta&&m.meta.cid)].forEach(m=>{const k=m.client_id||m.id;const o=map.get(k);if(!o||(!o.id&&m.id)||m._status!==undefined)map.set(k,o&&o.id&&!m.id?o:m);});
+    return[...map.values()];
+  },[fetched,messages]);
+  const crs=useMemo(()=>crsBuild(all),[all]);
+  // nowa karta kursu przyszła na żywo (inny kurs niż pobrany) — dociągnij jego zdarzenia
+  const cid=crs&&crs.cid;
+  useEffect(()=>{
+    if(!cid||!thread||cid===lastCid.current)return;lastCid.current=cid;let dead=false;
+    (async()=>{try{const rows=await api.courseMsgs(thread,cid);if(!dead)setFetched(rows);}catch(e){}})();
+    return()=>{dead=true;};
+  },[cid,thread]);
+  return crs;
+}
+
+const CourseEditor=({init,onClose,onSend})=>{
+  const mk=t=>({id:uid().slice(0,8),type:t,address:'',date:'',time:'',note:'',st:'todo'});
+  const [ref,setRef]=useState(init?init.ref:'');
+  const [pts,setPts]=useState(init?init.points.map(p=>({...p})):[mk('load'),mk('unload')]);
+  const upd=(i,pa)=>setPts(a=>a.map((p,j)=>j===i?{...p,...pa}:p));
+  const move=(i,d)=>setPts(a=>{const b=[...a],j=i+d;if(j<0||j>=b.length||b[i].st==='done'||b[j].st==='done')return a;[b[i],b[j]]=[b[j],b[i]];return b;});
+  const ok=pts.some(p=>p.address.trim());
+  const inp={width:'100%',boxSizing:'border-box',color:K.text,border:'1px solid var(--m-line2,#D5DBDF)',borderRadius:8,padding:'9px 10px',fontSize:15,fontFamily:'inherit'};
+  return<div data-testid="course-form" style={{position:'absolute',inset:0,background:'rgba(0,0,0,0.45)',zIndex:6,display:'flex',alignItems:'flex-end',justifyContent:'center'}} onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+    <div style={{background:'var(--m-modal,#fff)',color:K.text,backdropFilter:'blur(24px)',width:'100%',maxWidth:560,maxHeight:'94%',overflowY:'auto',borderRadius:'14px 14px 0 0',padding:'14px 14px calc(14px + env(safe-area-inset-bottom,0px))'}}>
+      <div style={{fontWeight:700,fontSize:16,marginBottom:4}}>📋 {init?'Zmień trasę kursu':'Nowy kurs'}</div>
+      <div style={{fontSize:12,color:K.sub,marginBottom:10}}>Punkty w kolejności jazdy. Kierowca zobaczy całą trasę, a nawigować będzie mógł punkt po punkcie.</div>
+      <input data-testid="cf-ref" placeholder="Nr zlecenia / opis (opcjonalnie)" value={ref} onChange={e=>setRef(e.target.value)} style={{...inp,marginBottom:10}}/>
+      {pts.map((p,i)=>{const lock=p.st==='done';return<div key={p.id} data-testid="cf-pt" style={{border:'1px solid var(--m-line2,#D5DBDF)',borderRadius:10,padding:8,marginBottom:8,opacity:lock?.55:1}}>
+        <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:6,flexWrap:'wrap'}}>
+          <b style={{fontSize:14,width:20}}>{i+1}.</b>
+          {[['load','Załadunek','#2F7DE1'],['unload','Rozładunek','#2E9E55']].map(([k,l,col])=><button key={k} type="button" disabled={lock} onClick={()=>upd(i,{type:k})} style={{border:'1px solid '+col,background:p.type===k?col:'transparent',color:p.type===k?'#fff':col,borderRadius:8,padding:'6px 10px',fontSize:13,fontWeight:600,cursor:'pointer'}}>{l}</button>)}
+          {lock&&<span style={{fontSize:11,color:K.sub}}>zakończony</span>}
+          <span style={{marginLeft:'auto',display:'flex',gap:4}}>
+            <button type="button" disabled={lock} onClick={()=>move(i,-1)} style={{...S.iconBtn,fontSize:16}}>▲</button>
+            <button type="button" disabled={lock} onClick={()=>move(i,1)} style={{...S.iconBtn,fontSize:16}}>▼</button>
+            <button type="button" disabled={lock} onClick={()=>setPts(a=>a.filter((_,j)=>j!==i))} style={{...S.iconBtn,fontSize:16,color:'#C0392B'}}>✕</button></span></div>
+        <textarea data-testid="cf-addr" disabled={lock} rows={2} placeholder="Adres (ulica, kod, miasto, kraj)" value={p.address} onChange={e=>upd(i,{address:e.target.value})} style={{...inp,resize:'vertical'}}/>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6,marginTop:6}}>
+          <input type="date" disabled={lock} value={p.date||''} onChange={e=>upd(i,{date:e.target.value})} style={{...inp,minWidth:0}}/>
+          <input disabled={lock} placeholder="Godz. / okno 08:00-12:00" value={p.time||''} onChange={e=>upd(i,{time:e.target.value})} style={{...inp,minWidth:0}}/></div>
+        <input disabled={lock} placeholder="Uwagi (kontakt, rampa…)" value={p.note||''} onChange={e=>upd(i,{note:e.target.value})} style={{...inp,marginTop:6}}/>
+      </div>;})}
+      <div style={{display:'flex',gap:8,marginBottom:12}}>
+        <button type="button" data-testid="cf-add-load" onClick={()=>setPts(a=>[...a,mk('load')])} style={{flex:1,background:'var(--m-surface2,#EEF1F3)',border:'none',borderRadius:8,padding:'10px',fontSize:13,cursor:'pointer'}}>+ Załadunek</button>
+        <button type="button" data-testid="cf-add-unload" onClick={()=>setPts(a=>[...a,mk('unload')])} style={{flex:1,background:'var(--m-surface2,#EEF1F3)',border:'none',borderRadius:8,padding:'10px',fontSize:13,cursor:'pointer'}}>+ Rozładunek</button></div>
+      <div style={{display:'flex',gap:8}}>
+        <button onClick={onClose} style={{flex:1,background:'var(--m-surface2,#EEF1F3)',border:'none',borderRadius:8,padding:'11px',fontSize:14,cursor:'pointer'}}>Anuluj</button>
+        <button data-testid="cf-send" disabled={!ok} onClick={()=>onSend({ref:ref.trim(),points:pts.filter(p=>p.address.trim()).map(p=>({id:p.id,type:p.type,address:p.address.trim(),date:p.date||'',time:(p.time||'').trim(),note:(p.note||'').trim(),st:p.st==='done'?'done':undefined}))})} style={{flex:2,background:ok?K.green:'var(--m-disabled,#9DB5AA)',color:'#fff',border:'none',borderRadius:8,padding:'11px',fontSize:14,fontWeight:700,cursor:'pointer'}}>{init?'Wyślij zmienioną trasę':'Wyślij kurs kierowcy'}</button></div>
+    </div></div>;
+};
+
+const CoursePanel=({cfg,api,crs,store,onEdit,seenKey})=>{
+  const L=crsL(cfg);const isDrv=cfg.role==='driver';
+  const [open,setOpen]=useState(false);const [openPt,setOpenPt]=useState(null);const [lb,setLb]=useState(null);const [busy,setBusy]=useState('');
+  const seen=useMemo(()=>{try{return Number(localStorage.getItem(LS_PREFIX+'crs_seen:'+seenKey)||0);}catch(e){return 0;}},[seenKey,crs&&crs.rev,open]);
+  useEffect(()=>{if(crs&&isDrv&&(open||seen===0)){try{localStorage.setItem(LS_PREFIX+'crs_seen:'+seenKey,String(crs.rev));}catch(e){}}},[open,crs&&crs.rev,crs&&crs.cid]);
+  if(!crs)return null;
+  if(crs.finished&&ts(crs.lastEv)<Date.now()-12*3600*1000&&!open)return null; // stary, zakończony kurs nie zajmuje miejsca
+  const pts=crs.points,n=pts.length,cp=crs.cur>=0?pts[crs.cur]:null;
+  const changed=isDrv&&seen>0&&crs.rev>seen&&!open;
+  const typeL=p=>p.type==='unload'?L.unload:L.load;
+  const evBody=(p,i,ev)=>`📍 Punkt ${i+1}/${n} · ${p.type==='unload'?'Rozładunek':'Załadunek'} — ${{enroute:'w drodze',arrived:'jestem na miejscu',working:p.type==='unload'?'trwa rozładunek':'trwa załadunek',done:'zakończony'}[ev]}`;
+  const setSt=(p,i,ev)=>store.sendMeta(evBody(p,i,ev),{cid:crs.cid,cev:{pid:p.id,ev}});
+  const finish=(p,i)=>{if(!p.photos.some(x=>x.kind==='cmr')&&!window.confirm(L.needCmr))return;setSt(p,i,'done');setOpenPt(null);};
+  const addPhoto=async(p,i,kind,files)=>{
+    const f=files&&files[0];if(!f)return;setBusy('…');
+    try{await store.sendImage(f,`📷 ${kind==='cmr'?'CMR':'Towar'} · Punkt ${i+1}/${n} · ${p.type==='unload'?'Rozładunek':'Załadunek'}`,{cid:crs.cid,cph:{pid:p.id,kind}});}catch(err){alert(err.message);}
+    setBusy('');
+  };
+  const endCourse=()=>{if(window.confirm('Oznaczyć kurs jako zakończony?'))store.sendMeta('🏁 Kurs zakończony przez spedytora',{cid:crs.cid,cev:{pid:null,ev:'end'}});};
+  const thumb=ph=><img key={ph.id} data-testid="cp-thumb" loading="lazy" src={(store.blobUrls&&store.blobUrls[ph.client_id])||api.fileUrl(ph.path)} onClick={()=>setLb((store.blobUrls&&store.blobUrls[ph.client_id])||api.fileUrl(ph.path))} style={{width:56,height:56,objectFit:'cover',borderRadius:7,border:'1px solid var(--m-line2,#D5DBDF)',cursor:'pointer'}}/>;
+  const PhotoRow=({p,i,editable})=>[['cmr',L.cmr,'#2F7DE1',L.addCmr],['cargo',L.cargo,'#D98A0B',L.addCargo]].map(([k,lab,col,addL])=>{const list=p.photos.filter(x=>x.kind===k);
+    return<div key={k} style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',marginTop:7}}>
+      <span style={{fontSize:11,fontWeight:700,color:col,minWidth:52}}>{lab} ({list.length})</span>
+      {list.map(thumb)}
+      {editable&&<label data-testid={'cp-add-'+k} style={{display:'inline-flex',alignItems:'center',gap:5,border:'2px dashed '+col,color:col,borderRadius:9,padding:'8px 11px',fontSize:13,fontWeight:700,cursor:'pointer'}}><span style={{fontSize:17}}>📷</span>{addL}<input type="file" accept="image/*" capture="environment" style={{display:'none'}} onChange={e=>{addPhoto(p,i,k,e.target.files);e.target.value='';}}/></label>}
+      {!editable&&!list.length&&<span style={{fontSize:11,color:K.sub}}>{L.noPhotos}</span>}
+    </div>;});
+  const chip=(p,i)=>{const stc=crsColor(p.st==='todo'&&i===crs.cur?'enroute':p.st);return<span style={{fontSize:11,fontWeight:700,color:stc}}>{p.st==='todo'?(i===crs.cur&&!isDrv?L.notStarted:L.ev.todo):crsEvLabel(p,L,p.st)}</span>;};
+  // ── pasek zwinięty ──
+  return<div data-testid="course-panel" style={{background:'var(--m-surface,#fff)',borderBottom:'1px solid var(--m-line,rgba(0,0,0,.12))',color:K.text,flexShrink:0,maxHeight:open?'62%':undefined,overflowY:open?'auto':undefined,boxShadow:'0 2px 6px rgba(0,0,0,.12)',zIndex:2}}>
+    <div data-testid="course-bar" onClick={()=>setOpen(o=>!o)} style={{display:'flex',alignItems:'center',gap:8,padding:'8px 12px',cursor:'pointer',position:isDrv&&open?'sticky':undefined,top:0,background:'var(--m-surface,#fff)',zIndex:1}}>
+      <div style={{width:34,height:34,borderRadius:10,background:crs.finished?'#2E9E55':'#2F7DE1',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:18,flexShrink:0}}>{crs.finished?'✓':'📋'}</div>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:13,fontWeight:700,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{L.course}{crs.ref?' '+crs.ref:''} · {cp?`${L.point} ${crs.cur+1} ${L.of} ${n}`:L.allDone}{changed&&<span data-testid="course-changed" style={{marginLeft:6,background:'#D98A0B',color:'#fff',borderRadius:8,padding:'1px 7px',fontSize:11}}>{L.changed}</span>}</div>
+        {cp&&<div style={{fontSize:12,color:K.sub,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}><b style={{color:cp.type==='unload'?'#4CC77B':'#5AA2FF'}}>{typeL(cp)}</b> · {chip(cp,crs.cur)}{!isDrv&&cp['t_'+cp.st]===undefined&&cp.t[cp.st]?<span> · {crsAgo(cp.t[cp.st])}</span>:null} · {cp.address}</div>}
+      </div>
+      {isDrv&&cp&&<a data-testid="course-nav-bar" href={crsNavUrl(cp.address)} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()} style={{background:K.green,color:'#fff',textDecoration:'none',fontWeight:700,fontSize:14,borderRadius:9,padding:'9px 12px',display:'flex',alignItems:'center',gap:6,flexShrink:0}}><Icon n="route" size={18}/>{L.nav}</a>}
+      <span style={{fontSize:16,color:K.sub,flexShrink:0}}>{open?'▲':'▼'}</span>
+    </div>
+    {open&&<div data-testid="course-open" style={{padding:'0 12px 12px'}}>
+      {!isDrv&&<div style={{display:'flex',gap:6,marginBottom:8}}>
+        <button data-testid="course-edit" onClick={onEdit} style={{flex:1,background:'var(--m-surface2,#EEF1F3)',border:'none',borderRadius:8,padding:'9px',fontSize:13,fontWeight:600,cursor:'pointer'}}>✏️ Zmień trasę</button>
+        {!crs.finished&&<button data-testid="course-end" onClick={endCourse} style={{flex:1,background:'var(--m-surface2,#EEF1F3)',border:'none',borderRadius:8,padding:'9px',fontSize:13,fontWeight:600,cursor:'pointer'}}>🏁 Zakończ kurs</button>}</div>}
+      {isDrv&&cp&&<div data-testid="course-now" style={{border:'2px solid '+(cp.type==='unload'?'#2E9E55':'#2F7DE1'),borderRadius:12,padding:'10px 11px 12px',marginBottom:10}}>
+        <div style={{fontSize:12,color:K.sub,fontWeight:700}}>{L.now.toUpperCase()}</div>
+        <div style={{fontSize:16,fontWeight:700,marginTop:2}}>{typeL(cp)} · {chip(cp,crs.cur)}</div>
+        <div style={{fontSize:15,marginTop:3,whiteSpace:'pre-wrap'}}>{cp.address}</div>
+        {(cp.date||cp.time)&&<div style={{fontSize:13,color:K.sub,marginTop:4}}>🕒 {L.win}: <b>{[cp.date,cp.time].filter(Boolean).join('  ')}</b></div>}
+        {cp.note&&<div style={{fontSize:13,marginTop:4,background:'var(--m-inset,rgba(0,0,0,.05))',borderRadius:8,padding:'5px 8px',whiteSpace:'pre-wrap'}}>📝 {cp.note}</div>}
+        <a data-testid="course-nav" href={crsNavUrl(cp.address)} target="_blank" rel="noreferrer" style={{display:'flex',alignItems:'center',justifyContent:'center',gap:8,marginTop:10,background:K.green,color:'#fff',textDecoration:'none',fontWeight:700,fontSize:16,borderRadius:10,padding:'13px'}}><Icon n="route" size={22}/>{L.nav}</a>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:7,marginTop:9}}>
+          {['enroute','arrived','working'].map(ev=>{const on=cp.st===ev;const lab=ev==='working'?(cp.type==='unload'?L.set.working_unload:L.set.working_load):L.set[ev];
+            return<button key={ev} data-testid={'course-st-'+ev} onClick={()=>setSt(cp,crs.cur,ev)} style={{gridColumn:ev==='working'?'1 / span 2':undefined,padding:'11px 6px',borderRadius:10,border:'2px solid '+crsColor(ev),background:on?crsColor(ev):'transparent',color:on?'#fff':crsColor(ev),fontSize:14,fontWeight:700,cursor:'pointer'}}>{on?'✓ ':''}{lab}</button>;})}
+        </div>
+        <PhotoRow p={cp} i={crs.cur} editable/>
+        {busy&&<div style={{fontSize:11,color:K.sub,marginTop:4}}>{busy}</div>}
+        <button data-testid="course-finish" onClick={()=>finish(cp,crs.cur)} style={{width:'100%',marginTop:12,padding:'14px',borderRadius:10,border:'none',background:'#2E9E55',color:'#fff',fontSize:16,fontWeight:700,cursor:'pointer'}}>✅ {cp.type==='unload'?L.finishU:L.finishL}</button>
+      </div>}
+      <div style={{fontSize:12,fontWeight:700,color:K.sub,margin:'2px 2px 6px'}}>{L.route.toUpperCase()}</div>
+      {pts.map((p,i)=>{const isCur=i===crs.cur;const on=openPt===p.id;
+        return<div key={p.id} data-testid="course-pt" data-st={p.st} style={{border:'1px solid '+(isCur?'#2F7DE1':'var(--m-line2,#D5DBDF)'),borderRadius:10,marginBottom:6,opacity:p.st==='done'?.8:1}}>
+          <div onClick={()=>setOpenPt(on?null:p.id)} style={{display:'flex',gap:9,alignItems:'center',padding:'8px 10px',cursor:'pointer'}}>
+            <span style={{width:26,height:26,borderRadius:'50%',background:p.st==='done'?'#2E9E55':isCur?'#2F7DE1':'#9AA6B2',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:13,flexShrink:0}}>{p.st==='done'?'✓':i+1}</span>
+            <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700}}>{typeL(p)} · {chip(p,i)}{p.photos.length>0&&<span style={{fontWeight:400,color:K.sub}}> · 📷 {p.photos.length}</span>}</div>
+              <div style={{fontSize:12,color:K.sub,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{p.address}</div></div>
+            <span style={{fontSize:12,color:K.sub}}>{on?'▲':'▼'}</span></div>
+          {on&&<div style={{padding:'0 10px 10px',fontSize:12.5}}>
+            <div style={{whiteSpace:'pre-wrap'}}>{p.address}</div>
+            {(p.date||p.time)&&<div style={{marginTop:3,color:K.sub}}>🕒 {[p.date,p.time].filter(Boolean).join('  ')}</div>}
+            {p.note&&<div style={{marginTop:3}}>📝 {p.note}</div>}
+            <div style={{marginTop:4,fontSize:11,color:K.sub,display:'flex',gap:10,flexWrap:'wrap'}}>{[['enroute',L.ev.enroute],['arrived',L.ev.arrived],['working',crsEvLabel(p,L,'working')],['done',L.ev.done]].filter(([k])=>p.t[k]).map(([k,l])=><span key={k}>{l}: {fmtTime(p.t[k])}</span>)}</div>
+            {!isCur&&p.st!=='done'&&isDrv&&<div style={{marginTop:5,color:K.sub,fontSize:11}}>🔒 {L.locked}</div>}
+            {(p.st==='done'||!isDrv||!isCur)&&<PhotoRow p={p} i={i}/>}
+          </div>}
+        </div>;})}
+    </div>}
+    {lb&&<div onClick={()=>setLb(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,.9)',zIndex:4000,display:'flex',alignItems:'center',justifyContent:'center'}}><img src={lb} alt="" style={{maxWidth:'96%',maxHeight:'92%',borderRadius:6}}/></div>}
+  </div>;
+};
+
 const Chat=({cfg,api,thread,title,subtitle,store,onBack,compactHeader})=>{
   const {messages,hasMore,loadingOlder,loadOlder,sendText,sendImage,sendLocation,sendRoute,sendParcel,retry,otherReadAt,blobUrls,loadedSet,markLoaded,status}=store;
   const [text,setText]=useState('');
   const [busy,setBusy]=useState('');
   const [routeOpen,setRouteOpen]=useState(false);
+  const crs=useCourse(api,thread,messages);
+  const [courseForm,setCourseForm]=useState(null); // null | {} (nowy) | {edit:true}
+  const L=crsL(cfg);
   const [rt,setRt]=useState({ref:'',from:'',to:'',via:'',note:''});
   const listRef=useRef(null),stick=useRef(true),taRef=useRef(null),fileRef=useRef(null),camRef=useRef(null);
   const [newBelow,setNewBelow]=useState(0);
@@ -633,6 +846,14 @@ const Chat=({cfg,api,thread,title,subtitle,store,onBack,compactHeader})=>{
     setBusy('Przygotowuję zdjęcie…');stick.current=true;
     try{await sendImage(f,text.trim());setText('');}catch(err){alert('Nie udało się wysłać zdjęcia: '+err.message);}
     setBusy('');
+  };
+  const sendCourse=async f=>{
+    const edit=courseForm&&courseForm.edit&&crs;
+    const cid=edit?crs.cid:uid().slice(0,10),rev=edit?crs.rev+1:1;
+    const course={ref:f.ref,rev,points:f.points.map(p=>({id:p.id,type:p.type,address:p.address,date:p.date,time:p.time,note:p.note}))};
+    const body=['📋 KURS'+(f.ref?' '+f.ref:'')+(edit?' (zmieniona trasa)':''),...course.points.map((p,i)=>`${i+1}. ${p.type==='unload'?'Rozładunek':'Załadunek'}: ${p.address}`)].join('\n');
+    stick.current=true;setCourseForm(null);
+    try{await store.sendMeta(body,{cid,course});}catch(e){}
   };
   const submitRoute=async()=>{
     const from=rt.from.trim(),to=rt.to.trim();if(!from||!to)return;
@@ -695,15 +916,18 @@ const Chat=({cfg,api,thread,title,subtitle,store,onBack,compactHeader})=>{
         <div style={{fontSize:11.5,opacity:0.85,display:'flex',alignItems:'center',gap:5}}><span style={{width:7,height:7,borderRadius:'50%',background:dot,display:'inline-block'}}/>{subtitle||statusTxt}{subtitle&&<span style={{opacity:0.8}}> · {statusTxt}</span>}</div>
       </div>
     </div>
+    {crs&&<CoursePanel cfg={cfg} api={api} crs={crs} store={store} seenKey={thread} onEdit={()=>setCourseForm({edit:true})}/>}
     <div style={{position:'relative',flex:1,minHeight:0,display:'flex',flexDirection:'column'}}>
       <div ref={listRef} onScroll={onScroll} style={S.list}>
         {hasMore&&<div style={{textAlign:'center',marginBottom:8}}><button onClick={loadOlder} disabled={loadingOlder} style={{background:'var(--m-surface,#fff)',border:'none',borderRadius:14,padding:'6px 14px',fontSize:12,color:K.sub,cursor:'pointer',boxShadow:'0 1px 1px rgba(0,0,0,0.12)'}}>{loadingOlder?'Ładuję…':'Starsze wiadomości'}</button></div>}
         {messages.length===0&&<div style={{textAlign:'center',margin:'40px 20px',color:K.sub,fontSize:13}}><Icon n="chat" size={40} color="#B9C2C7"/><div style={{marginTop:8}}>Brak wiadomości. Napisz pierwszą!</div></div>}
         {rows.map(r=>r.sep?<div key={r.key} style={{textAlign:'center',margin:'10px 0 8px'}}><span style={{background:'var(--m-sep,#E1F2FB)',color:K.sub,fontSize:11.5,padding:'4px 10px',borderRadius:8,boxShadow:'0 1px 0.5px rgba(11,20,26,0.1)'}}>{r.sep}</span></div>
+          :r.m.meta&&r.m.meta.cev?<div key={r.key} data-testid="course-ev" style={{textAlign:'center',margin:'6px 0'}}><span style={{display:'inline-block',maxWidth:'92%',background:'var(--m-sep,#E1F2FB)',color:K.text,fontSize:12.5,fontWeight:600,padding:'5px 11px',borderRadius:12,boxShadow:'0 1px 0.5px rgba(11,20,26,0.1)'}}>{crsEvText(r.m,crs,L)} <span style={{fontWeight:400,color:K.sub,marginLeft:4}}>{fmtTime(r.m.created_at)}</span></span></div>
           :<Bubble key={r.key} m={r.m} mine={r.m.sender_role===cfg.role} showName={r.showName} status={stFor(r.m)} api={api} loadedSet={loadedSet} markLoaded={markLoaded} blobUrls={blobUrls} cfg={cfg} onRetry={()=>retry(r.m)}/>)}
       </div>
       {newBelow>0&&<button onClick={()=>toBottom(true)} style={{position:'absolute',right:14,bottom:12,background:K.green,color:'#fff',border:'none',borderRadius:18,padding:'7px 12px',fontSize:12,fontWeight:700,display:'flex',alignItems:'center',gap:4,cursor:'pointer',boxShadow:'0 2px 6px rgba(0,0,0,0.25)'}}><Icon n="down" size={16}/>{newBelow} {newBelow===1?'nowa':'nowe'}</button>}
     </div>
+    {courseForm&&<CourseEditor init={courseForm.edit&&crs?{ref:crs.ref,points:crs.points}:null} onClose={()=>setCourseForm(null)} onSend={sendCourse}/>}
     {routeOpen&&<div data-testid="route-form" style={{position:'absolute',inset:0,background:'rgba(0,0,0,0.45)',zIndex:5,display:'flex',alignItems:'flex-end',justifyContent:'center'}} onClick={e=>{if(e.target===e.currentTarget)setRouteOpen(false);}}>
       <div style={{background:'var(--m-modal,#fff)',color:K.text,backdropFilter:'blur(24px)',width:'100%',maxWidth:520,maxHeight:'92%',overflowY:'auto',borderRadius:'14px 14px 0 0',padding:'14px 14px calc(14px + env(safe-area-inset-bottom,0px))'}}>
         <div style={{fontWeight:700,fontSize:16,marginBottom:10}}>📦 Zlecenie z nawigacją</div>
@@ -724,6 +948,7 @@ const Chat=({cfg,api,thread,title,subtitle,store,onBack,compactHeader})=>{
       <button style={S.iconBtn} onClick={()=>fileRef.current&&fileRef.current.click()} aria-label="Zdjęcie z galerii" title="Zdjęcie / plik"><Icon n="clip" size={22}/></button>
       <button style={S.iconBtn} onClick={doLocation} aria-label="Wyślij lokalizację" title="Wyślij lokalizację"><Icon n="pin" size={22}/></button>
       {cfg.role==='dispatcher'&&<button style={{...S.iconBtn,fontSize:19,lineHeight:1}} onClick={doParcel} aria-label="Wyślij kod do paczkomatu" title="Wyślij kod do paczkomatu" data-testid="parcel-btn">📮</button>}
+      {cfg.role==='dispatcher'&&<button style={{...S.iconBtn,fontSize:20,lineHeight:1}} onClick={()=>setCourseForm({})} aria-label="Wyślij kurs z punktami" title="Kurs z punktami (załadunki/rozładunki)" data-testid="course-btn">📋</button>}
       {cfg.role==='dispatcher'&&<button style={{...S.iconBtn,color:K.green}} onClick={()=>setRouteOpen(true)} aria-label="Wyślij zlecenie z trasą" title="Wyślij zlecenie z trasą" data-testid="route-btn"><Icon n="route" size={22}/></button>}
       <input ref={fileRef} type="file" accept="image/*" style={{display:'none'}} onChange={pickFile} data-testid="file"/>
       <textarea ref={taRef} rows={1} value={text} onChange={onInput} onKeyDown={onKey} placeholder="Napisz wiadomość" style={S.input} data-testid="input"/>
@@ -875,6 +1100,11 @@ function useThreadStore(cfg,api,thread,threadName,active,rtStatus,peerReadAt,tic
     lsSet('outbox',[...lsGet('outbox',[]),row]);flush();
   // eslint-disable-next-line
   },[thread,threadName,cfg.role,cfg.selfName,cfg.lang,cfg.translate,flush]);
+  const sendMeta=useCallback(async(body,meta)=>{
+    const row=baseRow('text',body,meta);addLocal(row,'pending');
+    lsSet('outbox',[...lsGet('outbox',[]),row]);flush();
+  // eslint-disable-next-line
+  },[thread,threadName,cfg.role,cfg.selfName,flush]);
   const sendLocation=useCallback(async(lat,lon,acc)=>{
     const row=baseRow('location','',{lat,lon,acc});addLocal(row,'pending');
     lsSet('outbox',[...lsGet('outbox',[]),row]);flush();
@@ -901,10 +1131,10 @@ function useThreadStore(cfg,api,thread,threadName,active,rtStatus,peerReadAt,tic
       setMessages(p=>p.map(m=>m.client_id===row.client_id?{...m,_status:'failed'}:m));
     }
   };
-  const sendImage=useCallback(async(file,caption)=>{
+  const sendImage=useCallback(async(file,caption,extra)=>{
     const p=await prepareImage(file);
     const path=`${slug(thread)}/${uid()}.jpg`;
-    const row=baseRow('image',caption||'',{path,w:p.w,h:p.h,size:p.blob.size,thumb:p.thumb});
+    const row=baseRow('image',caption||'',{path,w:p.w,h:p.h,size:p.blob.size,thumb:p.thumb,...(extra||{})});
     blobs.current[row.client_id]=URL.createObjectURL(p.blob);force(x=>x+1);
     retryFiles.current[row.client_id]={row,blob:p.blob};
     addLocal(row,'pending');doImage(row,p.blob);
@@ -919,7 +1149,7 @@ function useThreadStore(cfg,api,thread,threadName,active,rtStatus,peerReadAt,tic
 
   const receive=useCallback(row=>{if(row&&row.id&&!ids.current.has(row.id))merge([row],row.thread_id);},[merge]);
   const removeMsg=useCallback(id=>{setMessages(p=>{const n=p.filter(m=>m.id!==id);return n.length===p.length?p:n;});},[]);
-  return{receive,removeMsg,messages,hasMore,loadingOlder,loadOlder,sendText,sendImage,sendLocation,sendRoute,sendParcel,retry,otherReadAt:peerReadAt,blobUrls:blobs.current,loadedSet:loaded.current,markLoaded,status:rtStatus};
+  return{receive,removeMsg,messages,hasMore,loadingOlder,loadOlder,sendText,sendImage,sendMeta,sendLocation,sendRoute,sendParcel,retry,otherReadAt:peerReadAt,blobUrls:blobs.current,loadedSet:loaded.current,markLoaded,status:rtStatus};
 }
 
 /* ───────────────────────── Host: połączenie + interfejs ───────────────────────── */
@@ -1654,7 +1884,6 @@ const MOD_TABLES={
   fuelplanning:['tm_fuel_planning','tm_drivers','tm_trips','tm_vehicles'],
   settings:['tm_trips'],
   regulations:['tm_drivers'],
-  courses:['tm_drivers','tm_trips'],
 };
 const useStore=(key,init)=>{
   const sbTable=SB_TABLE[key];
@@ -13535,7 +13764,6 @@ const MODS=[
   {id:'paczkomaty',label:'Paczkomaty',short:'Paczki',icon:'ti-package',mobile:true},
   {id:'gps',label:'GPS',short:'GPS',icon:'ti-map-2',mobile:true},
   {id:'fuelplanning',label:'Planowanie tankowania',short:'Tank. plan',icon:'ti-gas-station',mobile:true},
-  {id:'courses',label:'Kursy kierowców',short:'Kursy',icon:'ti-route',mobile:true},
   {id:'regulations',label:'Regulaminy kierowców',short:'Regulaminy',icon:'ti-file-certificate',mobile:true},
   {id:'settings',label:'Ustawienia',short:'Ustaw.',icon:'ti-settings',mobile:true},
 ];
@@ -13905,232 +14133,6 @@ const msgTranslate=async(text,from,to)=>{
   }
   return parts.join(' ');
 };
-// ─── KURSY KIEROWCÓW (etap 1): punkty trasy, statusy, zdjęcia CMR/towaru ───
-const CRS_ST=['todo','enroute','arrived','working','done'];
-const crsPtLabel=(t,l)=>t==='unload'?l.unload:l.load;
-const CRS_UI={
-  pl:{title:'Kurs',none:'Brak aktywnego kursu.',noneD:'Spedytor jeszcze nie wysłał trasy.',tileD:'Trasa, nawigacja i zdjęcia CMR',point:'Punkt',of:'z',load:'Załadunek',unload:'Rozładunek',nav:'Nawiguj',route:'Cała trasa',now:'Teraz',st:{todo:'Oczekuje',enroute:'Jadę',arrived:'Jestem na miejscu',working_load:'Trwa załadunek',working_unload:'Trwa rozładunek',done:'Zakończone'},stSet:{enroute:'Jadę na miejsce',arrived:'Jestem na miejscu, czekam',working_load:'Trwa załadunek',working_unload:'Trwa rozładunek'},cmr:'Zdjęcia CMR',cargo:'Zdjęcia towaru',add:'Dodaj zdjęcie',finishL:'Zakończ załadunek',finishU:'Zakończ rozładunek',needCmr:'Brak zdjęcia CMR dla tego punktu. Zakończyć mimo to?',changed:'Spedytor zmienił trasę — sprawdź punkty.',ok:'Rozumiem',allDone:'Kurs zakończony. Dziękujemy!',back:'Wstecz',win:'Godzina / okno',note:'Uwagi',sending:'Wysyłam zdjęcie…',fail:'Nie udało się zapisać. Sprawdź internet i spróbuj ponownie.',done:'Zrobione',tapInfo:'Dotknij punktu, aby zobaczyć szczegóły',locked:'Nawigacja włączy się po zakończeniu poprzedniego punktu.',noPhotos:'brak zdjęć'},
-  ru:{title:'Рейс',none:'Нет активного рейса.',noneD:'Диспетчер ещё не отправил маршрут.',tileD:'Маршрут, навигация и фото CMR',point:'Пункт',of:'из',load:'Погрузка',unload:'Разгрузка',nav:'Навигация',route:'Весь маршрут',now:'Сейчас',st:{todo:'Ожидает',enroute:'Еду',arrived:'Я на месте',working_load:'Идёт погрузка',working_unload:'Идёт разгрузка',done:'Завершено'},stSet:{enroute:'Еду на место',arrived:'Я на месте, жду',working_load:'Идёт погрузка',working_unload:'Идёт разгрузка'},cmr:'Фото CMR',cargo:'Фото груза',add:'Добавить фото',finishL:'Завершить погрузку',finishU:'Завершить разгрузку',needCmr:'Нет фото CMR для этого пункта. Завершить всё равно?',changed:'Диспетчер изменил маршрут — проверьте пункты.',ok:'Понятно',allDone:'Рейс завершён. Спасибо!',back:'Назад',win:'Время / окно',note:'Примечания',sending:'Отправляю фото…',fail:'Не удалось сохранить. Проверьте интернет и повторите.',done:'Готово',tapInfo:'Нажмите на пункт для подробностей',locked:'Навигация включится после завершения предыдущего пункта.',noPhotos:'нет фото'},
-  uk:{title:'Рейс',none:'Немає активного рейсу.',noneD:'Диспетчер ще не надіслав маршрут.',tileD:'Маршрут, навігація та фото CMR',point:'Пункт',of:'з',load:'Завантаження',unload:'Розвантаження',nav:'Навігація',route:'Весь маршрут',now:'Зараз',st:{todo:'Очікує',enroute:'Їду',arrived:'Я на місці',working_load:'Триває завантаження',working_unload:'Триває розвантаження',done:'Завершено'},stSet:{enroute:'Їду на місце',arrived:'Я на місці, чекаю',working_load:'Триває завантаження',working_unload:'Триває розвантаження'},cmr:'Фото CMR',cargo:'Фото вантажу',add:'Додати фото',finishL:'Завершити завантаження',finishU:'Завершити розвантаження',needCmr:'Немає фото CMR для цього пункту. Завершити все одно?',changed:'Диспетчер змінив маршрут — перевірте пункти.',ok:'Зрозуміло',allDone:'Рейс завершено. Дякуємо!',back:'Назад',win:'Час / вікно',note:'Примітки',sending:'Надсилаю фото…',fail:'Не вдалося зберегти. Перевірте інтернет і повторіть.',done:'Готово',tapInfo:'Торкніться пункту, щоб побачити деталі',locked:'Навігація ввімкнеться після завершення попереднього пункту.',noPhotos:'немає фото'},
-};
-const crsCur=c=>{const i=(c.points||[]).findIndex(p=>p.st!=='done');return i;};
-const crsStLabel=(p,l)=>p.st==='working'?(p.type==='unload'?l.st.working_unload:l.st.working_load):(l.st[p.st]||l.st.todo);
-const crsStColor=st=>({todo:'#9AA6B6',enroute:'#4C9AFF',arrived:'#F0A020',working:'#C58BE8',done:'#5FCB7A'})[st]||'#9AA6B6';
-const crsMutate=async(rowId,fn)=>{
-  const rows=await rgGet('courses','id=eq.'+rowId);const cur=rows&&rows[0];if(!cur)throw new Error('kurs usunięty');
-  const next=fn(JSON.parse(JSON.stringify(cur)));await rgPatch('courses',rowId,next);return {...next,_id:rowId};
-};
-const crsUpload=async(file,courseId,pointId)=>{
-  const pr=await prepParcelImg(file);const path=`course/${courseId}/${pointId}/${gid()}.jpg`;
-  const r=await fetch(`${SB_URL}/storage/v1/object/msg-files/${path}`,{method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'image/jpeg','x-upsert':'false'},body:pr.blob});
-  if(!r.ok)throw new Error('HTTP '+r.status);return path;
-};
-const crsNavUrl=a=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(a||'');
-const crsFmtT=iso=>{try{return new Date(iso).toLocaleString('pl-PL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}};
-const crsAgo=iso=>{if(!iso)return '';const m=Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000));return m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min';};
-
-// ── widok kierowcy ──
-const DriverCourse=({driverName,lang,courses,reload,onBack})=>{
-  const L=CRS_UI[lang]||CRS_UI.pl;
-  const course=(courses||[])[0]||null;
-  const [open,setOpen]=useState(null);
-  const [busy,setBusy]=useState('');const [err,setErr]=useState('');
-  const [lb,setLb]=useState(null);
-  const seenKey=course?'crs_seen_'+course._id:'';
-  const [seen,setSeen]=useState(()=>{try{return Number(localStorage.getItem(seenKey)||0);}catch(e){return 0;}});
-  useEffect(()=>{try{setSeen(Number(localStorage.getItem(seenKey)||0));}catch(e){}},[seenKey]);
-  const ackRev=()=>{try{localStorage.setItem(seenKey,String(course.rev||1));}catch(e){}setSeen(course.rev||1);};
-  const act=async(fn)=>{setErr('');try{await crsMutate(course._id,fn);await reload();}catch(e){setErr(L.fail);}};
-  useEffect(()=>{if(course&&seen===0)ackRev();},[course&&course._id]);
-  const Head=<div style={{display:'flex',alignItems:'center',gap:10,marginBottom:12}}>
-    <button onClick={onBack} data-testid="crs-back" style={{background:'#fff',border:'1px solid #E3E7EC',borderRadius:10,padding:'8px 12px',cursor:'pointer',fontSize:14}}><i className="ti ti-arrow-left"/> {L.back}</button>
-    <div style={{fontSize:17,fontWeight:700}}>{L.title}{course&&course.ref?' · '+course.ref:''}</div></div>;
-  if(!course)return<div>{Head}<div data-testid="crs-none" style={{background:'#fff',borderRadius:12,padding:'26px 16px',textAlign:'center',color:'#666'}}><i className="ti ti-route" style={{fontSize:34,color:'#B6BFCA'}}/><div style={{fontWeight:600,marginTop:8}}>{L.none}</div><div style={{fontSize:12,marginTop:4}}>{L.noneD}</div></div></div>;
-  const pts=course.points||[];const ci=crsCur(course);const cp=ci>=0?pts[ci]:null;
-  const photosOf=(p,k)=>(p.photos||[]).filter(x=>x.kind===k);
-  const addPhotos=async(p,kind,files)=>{
-    files=[...files].filter(f=>/^image\//.test(f.type));if(!files.length)return;setErr('');
-    try{
-      for(let i=0;i<files.length;i++){setBusy(L.sending+' '+(i+1)+'/'+files.length);
-        const path=await crsUpload(files[i],course.id||course._id,p.id);
-        await crsMutate(course._id,d=>{const q=d.points.find(x=>x.id===p.id);if(q){q.photos=[...(q.photos||[]),{id:gid(),path,kind,at:new Date().toISOString()}];}return d;});
-      }
-      await reload();
-    }catch(e){setErr(L.fail);}
-    setBusy('');
-  };
-  const rmPhoto=async(p,ph)=>{if(!confirm('×?'))return;await act(d=>{const q=d.points.find(x=>x.id===p.id);if(q)q.photos=(q.photos||[]).filter(x=>x.id!==ph.id);return d;});};
-  const setSt=(p,st)=>act(d=>{const q=d.points.find(x=>x.id===p.id);if(!q)return d;q.st=st;q['t_'+st]=new Date().toISOString();return d;});
-  const finish=async p=>{
-    if(!photosOf(p,'cmr').length&&!confirm(L.needCmr))return;
-    await act(d=>{const q=d.points.find(x=>x.id===p.id);if(!q)return d;q.st='done';q.t_done=new Date().toISOString();
-      if(d.points.every(x=>x.st==='done')){d.status='zakończony';d.finished_at=new Date().toISOString();}return d;});
-    setOpen(null);
-  };
-  const PhotoBlock=({p,kind,editable})=>{const list=photosOf(p,kind);
-    return<div style={{marginTop:10}}>
-      <div style={{fontSize:12,fontWeight:700,color:kind==='cmr'?'#185FA5':'#854F0B',marginBottom:6}}><i className={'ti '+(kind==='cmr'?'ti-file-text':'ti-box')}/> {kind==='cmr'?L.cmr:L.cargo} ({list.length})</div>
-      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-        {list.map(ph=><div key={ph.id} style={{position:'relative'}}><img data-testid="crs-thumb" src={parcelUrl(ph.path)} onClick={()=>setLb(parcelUrl(ph.path))} style={{width:72,height:72,objectFit:'cover',borderRadius:8,border:'1px solid #D5DAE1',cursor:'pointer'}}/>{editable&&<button onClick={()=>rmPhoto(p,ph)} style={{position:'absolute',top:-6,right:-6,width:22,height:22,borderRadius:'50%',border:'none',background:'#A32D2D',color:'#fff',fontSize:12,cursor:'pointer',padding:0}}>×</button>}</div>)}
-        {editable&&<label data-testid={'crs-add-'+kind} style={{width:72,height:72,borderRadius:8,border:'2px dashed '+(kind==='cmr'?'#185FA5':'#B45309'),display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',color:kind==='cmr'?'#185FA5':'#B45309',cursor:'pointer',fontSize:10,textAlign:'center',gap:2}}><i className="ti ti-camera" style={{fontSize:22}}/>{L.add}<input type="file" accept="image/*" capture="environment" multiple style={{display:'none'}} onChange={e=>{addPhotos(p,kind,e.target.files);e.target.value='';}}/></label>}
-        {!editable&&!list.length&&<span style={{fontSize:11,color:'#999'}}>{L.noPhotos}</span>}
-      </div></div>;};
-  return<div>
-    {Head}
-    {(course.rev||1)>seen&&seen>0&&<div data-testid="crs-changed" style={{background:'#FFF4E0',border:'1px solid #F0C27A',borderRadius:10,padding:'10px 12px',marginBottom:12,fontSize:13,display:'flex',gap:10,alignItems:'center'}}><i className="ti ti-alert-triangle" style={{color:'#B45309',fontSize:20}}/><div style={{flex:1}}>{L.changed}</div><button onClick={ackRev} style={{border:'1px solid #B45309',background:'#fff',borderRadius:8,padding:'4px 10px',cursor:'pointer'}}>{L.ok}</button></div>}
-    {err&&<div style={{background:'#FCEBEB',color:'#A32D2D',padding:'8px 12px',borderRadius:8,marginBottom:10,fontSize:12}}>{err}</div>}
-    {busy&&<div style={{background:'#E6F1FB',color:'#185FA5',padding:'8px 12px',borderRadius:8,marginBottom:10,fontSize:12}}>{busy}</div>}
-    {!cp&&<div data-testid="crs-alldone" style={{background:'#EAF3DE',color:'#3B6D11',borderRadius:12,padding:'18px',textAlign:'center',fontWeight:700,marginBottom:12}}>{L.allDone}</div>}
-    {cp&&<div data-testid="crs-current" style={{background:'#fff',borderRadius:14,padding:'14px 14px 16px',border:'2px solid '+(cp.type==='unload'?'#3B8F4E':'#185FA5'),marginBottom:14,boxShadow:'0 2px 8px rgba(16,25,34,.08)'}}>
-      <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-        <span style={{fontSize:11,fontWeight:700,color:'#fff',background:cp.type==='unload'?'#3B8F4E':'#185FA5',borderRadius:6,padding:'2px 8px'}}>{L.now}: {L.point} {ci+1} {L.of} {pts.length}</span>
-        <span style={{fontSize:12,fontWeight:700,color:crsStColor(cp.st)}}>{crsStLabel(cp,L)}</span></div>
-      <div style={{fontSize:18,fontWeight:700,marginTop:8}}>{cp.type==='unload'?L.unload:L.load}</div>
-      <div style={{fontSize:15,marginTop:4,lineHeight:1.35}}>{cp.address}</div>
-      {(cp.date||cp.time)&&<div style={{fontSize:13,color:'#555',marginTop:6}}><i className="ti ti-clock"/> {L.win}: <b>{[cp.date,cp.time].filter(Boolean).join('  ')}</b></div>}
-      {cp.note&&<div style={{fontSize:13,color:'#555',marginTop:4,background:'#F6F8FA',borderRadius:8,padding:'6px 8px'}}><i className="ti ti-note"/> {cp.note}</div>}
-      <a data-testid="crs-nav" href={crsNavUrl(cp.address)} target="_blank" rel="noopener" style={{display:'flex',alignItems:'center',justifyContent:'center',gap:8,marginTop:12,padding:'14px',borderRadius:12,background:'#185FA5',color:'#fff',fontSize:17,fontWeight:700,textDecoration:'none'}}><i className="ti ti-navigation" style={{fontSize:22}}/> {L.nav}</a>
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginTop:12}}>
-        {['enroute','arrived','working'].map(st=>{const on=cp.st===st;const lab=st==='working'?(cp.type==='unload'?L.stSet.working_unload:L.stSet.working_load):L.stSet[st];
-          return<button key={st} data-testid={'crs-st-'+st} onClick={()=>setSt(cp,st)} style={{gridColumn:st==='working'?'1 / span 2':undefined,padding:'12px 8px',borderRadius:10,border:'2px solid '+crsStColor(st),background:on?crsStColor(st):'transparent',color:on?'#0F1A24':crsStColor(st),fontSize:14,fontWeight:700,cursor:'pointer'}}>{on&&<i className="ti ti-check"/>} {lab}</button>;})}
-      </div>
-      <PhotoBlock p={cp} kind="cmr" editable/>
-      <PhotoBlock p={cp} kind="cargo" editable/>
-      <button data-testid="crs-finish" onClick={()=>finish(cp)} style={{width:'100%',marginTop:16,padding:'15px',borderRadius:12,border:'none',background:'#3B8F4E',color:'#fff',fontSize:17,fontWeight:700,cursor:'pointer'}}><i className="ti ti-circle-check"/> {cp.type==='unload'?L.finishU:L.finishL}</button>
-    </div>}
-    <div style={{fontSize:13,fontWeight:700,margin:'4px 2px 8px'}}>{L.route}</div>
-    <div data-testid="crs-route" style={{display:'flex',flexDirection:'column',gap:8}}>
-      {pts.map((p,i)=>{const isCur=i===ci;const on=open===p.id;
-        return<div key={p.id} data-testid="crs-pt" data-st={p.st} style={{background:'#fff',borderRadius:12,border:'1px solid '+(isCur?'#185FA5':'#E3E7EC'),opacity:p.st==='done'?.75:1}}>
-          <div onClick={()=>setOpen(on?null:p.id)} style={{display:'flex',gap:10,alignItems:'center',padding:'10px 12px',cursor:'pointer'}}>
-            <div style={{width:30,height:30,borderRadius:'50%',background:p.st==='done'?'#3B8F4E':isCur?'#185FA5':'#D5DAE1',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,flexShrink:0}}>{p.st==='done'?<i className="ti ti-check"/>:i+1}</div>
-            <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700}}>{p.type==='unload'?L.unload:L.load} <span style={{fontWeight:600,color:crsStColor(p.st),fontSize:11}}>· {crsStLabel(p,L)}</span></div>
-              <div style={{fontSize:12,color:'#555',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{p.address}</div></div>
-            <i className={'ti ti-chevron-'+(on?'up':'down')} style={{color:'#8A94A3'}}/>
-          </div>
-          {on&&<div style={{padding:'0 12px 12px',fontSize:12,color:'#444'}}>
-            <div style={{lineHeight:1.4}}>{p.address}</div>
-            {(p.date||p.time)&&<div style={{marginTop:4}}><i className="ti ti-clock"/> {[p.date,p.time].filter(Boolean).join('  ')}</div>}
-            {p.note&&<div style={{marginTop:4}}><i className="ti ti-note"/> {p.note}</div>}
-            {!isCur&&p.st!=='done'&&<div style={{marginTop:8,color:'#8A94A3',fontSize:11}}><i className="ti ti-lock"/> {L.locked}</div>}
-            {p.st==='done'&&<><PhotoBlock p={p} kind="cmr"/><PhotoBlock p={p} kind="cargo"/></>}
-          </div>}
-        </div>;})}
-    </div>
-    {lb&&<div onClick={()=>setLb(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,.88)',zIndex:3000,display:'flex',alignItems:'center',justifyContent:'center'}}><img src={lb} style={{maxWidth:'96%',maxHeight:'92%',borderRadius:6}}/></div>}
-  </div>;
-};
-
-// ── widok spedytora / admina ──
-const CRS_EMPTY_PT=()=>({id:gid(),type:'load',address:'',date:'',time:'',note:'',st:'todo',photos:[]});
-const Courses=({db,me,isAdmin})=>{
-  const [list,setList]=useState(null);const [err,setErr]=useState('');const [tab,setTab]=useState('act');
-  const [form,setForm]=useState(null);const [view,setView]=useState(null);const [lb,setLb]=useState(null);const [busy,setBusy]=useState('');
-  const drivers=((db.drivers&&db.drivers[0])||[]).filter(d=>!d.deleted&&d.position!=='spedytor'&&drvIsActive(d));
-  const trips=(db.trips&&db.trips[0])||[];
-  const load=async()=>{try{const r=await rgGet('courses');setList(r.sort((a,b)=>String(b.created_at||b._at||'').localeCompare(String(a.created_at||a._at||''))));setErr('');}catch(e){setErr('Nie można odczytać kursów. Utwórz w Supabase tabelę courses (plik kursy_tabela.sql w repozytorium).');setList([]);}};
-  useEffect(()=>{load();const t=setInterval(()=>{if(!document.hidden)load();},20000);return()=>clearInterval(t);},[]);
-  useEffect(()=>{if(view&&list){const n=list.find(c=>c._id===view._id);if(n&&JSON.stringify(n)!==JSON.stringify(view))setView(n);}},[list]);
-  const act=(list||[]).filter(c=>c.status!=='zakończony'),done=(list||[]).filter(c=>c.status==='zakończony');
-  const vehOf=name=>{const t=trips.find(t=>!t.deleted&&t.status==='aktywny'&&t.driver_name===name);return t?t.vehicle_reg:'';};
-  const newCourse=()=>setForm({driver_name:'',vehicle_reg:'',ref:'',note:'',points:[{...CRS_EMPTY_PT(),type:'load'},{...CRS_EMPTY_PT(),type:'unload'}]});
-  const save=async()=>{
-    const f=form;const pts=f.points.filter(p=>(p.address||'').trim());
-    if(!f.driver_name){setErr('Wybierz kierowcę.');return;}
-    if(!pts.length){setErr('Dodaj przynajmniej jeden punkt z adresem.');return;}
-    setBusy('Zapisuję…');setErr('');
-    try{
-      const drv=drivers.find(d=>((d.first_name||'')+' '+(d.last_name||'')).trim()===f.driver_name);
-      const rec={...f,points:pts.map(p=>({...p,address:p.address.trim()})),driver_id:drv&&drv.id||f.driver_id||null,updated_by:me,updated_at:new Date().toISOString()};
-      if(f._id){const prev=list.find(c=>c._id===f._id);rec.rev=(prev&&prev.rev||1)+1;rec.status=pts.every(p=>p.st==='done')?'zakończony':'aktywny';await rgPatch('courses',f._id,rec);}
-      else{rec.id=gid();rec.status='aktywny';rec.rev=1;rec.created_by=me;rec.created_at=new Date().toISOString();await rgPost('courses',rec);}
-      setForm(null);await load();
-    }catch(e){setErr('Nie udało się zapisać: '+e.message+' (czy tabela courses istnieje w Supabase?)');}
-    setBusy('');
-  };
-  const del=async c=>{if(!confirm('Usunąć kurs „'+(c.ref||c.driver_name)+'”?'))return;try{await rgDel('courses',c._id);setView(null);await load();}catch(e){setErr('Błąd: '+e.message);}};
-  const finishManual=async c=>{if(!confirm('Oznaczyć kurs jako zakończony?'))return;try{await crsMutate(c._id,d=>{d.status='zakończony';d.finished_at=new Date().toISOString();return d;});await load();}catch(e){setErr('Błąd: '+e.message);}};
-  const upd=(i,patch)=>setForm(f=>({...f,points:f.points.map((p,j)=>j===i?{...p,...patch}:p)}));
-  const move=(i,d)=>setForm(f=>{const a=[...f.points],j=i+d;if(j<0||j>=a.length||a[j].st==='done'||a[i].st==='done')return f;[a[i],a[j]]=[a[j],a[i]];return{...f,points:a};});
-  const Strip=({c})=>{const ci=crsCur(c);return<div style={{display:'flex',gap:4,flexWrap:'wrap',alignItems:'center'}}>{(c.points||[]).map((p,i)=><span key={p.id} title={(p.type==='unload'?'Rozładunek: ':'Załadunek: ')+p.address} data-testid="crs-chip" style={{display:'inline-flex',alignItems:'center',gap:3,padding:'2px 8px',borderRadius:12,fontSize:11,fontWeight:700,color:'#fff',background:p.st==='done'?'#3B8F4E':i===ci?crsStColor(p.st==='todo'?'enroute':p.st):'#5A6575',outline:i===ci?'2px solid rgba(255,255,255,.5)':'none'}}><i className={'ti '+(p.type==='unload'?'ti-package-export':'ti-package-import')}/>{i+1}</span>)}</div>;};
-  const Card=({c})=>{const pts=c.points||[],ci=crsCur(c),cp=ci>=0?pts[ci]:null;const nph=pts.reduce((s,p)=>s+(p.photos||[]).length,0);
-    const t=cp?(cp['t_'+cp.st]||null):null;
-    return<div data-testid="crs-card" style={{...C.card,marginBottom:10,cursor:'pointer'}} onClick={()=>setView(c)}>
-      <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-        <i className="ti ti-user"/><b>{c.driver_name}</b>{c.vehicle_reg&&<span style={{...bdg('blue')}}>{c.vehicle_reg}</span>}{c.ref&&<span style={{opacity:.8,fontSize:12}}>{c.ref}</span>}
-        <span style={{marginLeft:'auto',fontSize:11,opacity:.7}}>{nph?<><i className="ti ti-camera"/> {nph}</>:null}</span></div>
-      <div style={{marginTop:8}}><Strip c={c}/></div>
-      {cp?<div data-testid="crs-now" style={{marginTop:8,fontSize:13}}><b>Punkt {ci+1}/{pts.length}: {cp.type==='unload'?'rozładunek':'załadunek'}</b> — <span style={{color:crsStColor(cp.st==='todo'?'enroute':cp.st),fontWeight:700}}>{cp.st==='todo'?'jeszcze nie ruszył':crsStLabel(cp,CRS_UI.pl)}</span>{t&&<span style={{opacity:.7}}> · {crsAgo(t)} temu</span>}
-        <div style={{fontSize:12,opacity:.85,marginTop:2}}>{cp.address}</div></div>
-        :<div style={{marginTop:8,fontSize:13,color:'#7FCB8A',fontWeight:700}}>Wszystkie punkty zakończone</div>}
-    </div>;};
-  const lst=tab==='act'?act:done;
-  return<div data-testid="courses">
-    <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:14,flexWrap:'wrap'}}>
-      <h2 style={{margin:0,fontSize:22,fontWeight:600}}>Kursy kierowców</h2>
-      <button data-testid="crs-new" style={{...C.btnP,marginLeft:'auto'}} onClick={newCourse}><i className="ti ti-plus"/> Nowy kurs</button></div>
-    {err&&<div style={{background:'rgba(226,75,74,.15)',color:'#FF9E96',padding:'8px 12px',borderRadius:8,marginBottom:10,fontSize:12}}>{err}</div>}
-    <div style={{display:'flex',gap:8,marginBottom:12}}>
-      {[['act','Aktywne ('+act.length+')'],['done','Zakończone ('+done.length+')']].map(([k,l])=><button key={k} data-testid={'crs-tab-'+k} onClick={()=>setTab(k)} style={{...C.btn,...(tab===k?{background:'#185FA5',color:'#fff',borderColor:'#185FA5'}:null)}}>{l}</button>)}</div>
-    {list===null&&<div style={{opacity:.6}}>Ładuję…</div>}
-    {list&&!lst.length&&<div style={{opacity:.6,padding:20,textAlign:'center'}}>{tab==='act'?'Brak aktywnych kursów. Dodaj pierwszy przyciskiem „Nowy kurs”.':'Brak zakończonych kursów.'}</div>}
-    {lst.map(c=><Card key={c._id} c={c}/>)}
-    {view&&<Modal title={'Kurs: '+view.driver_name+(view.ref?' · '+view.ref:'')} onClose={()=>setView(null)} xl fit>
-      <div data-testid="crs-detail">
-        <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12,alignItems:'center'}}>
-          {view.vehicle_reg&&<span style={bdg('blue')}>{view.vehicle_reg}</span>}<span style={{fontSize:12,opacity:.7}}>utworzył(a): {view.created_by||'–'}, {crsFmtT(view.created_at)}</span>
-          <span style={{marginLeft:'auto',display:'flex',gap:6}}>
-            <button style={C.btn} onClick={()=>{setForm(JSON.parse(JSON.stringify(view)));setView(null);}}><i className="ti ti-edit"/> Edytuj trasę</button>
-            {view.status!=='zakończony'&&<button style={C.btn} onClick={()=>finishManual(view)}><i className="ti ti-flag-check"/> Zakończ kurs</button>}
-            <button style={{...C.btn,color:'#FF9E96'}} onClick={()=>del(view)}><i className="ti ti-trash"/></button></span></div>
-        {view.note&&<div style={{marginBottom:10,fontSize:12,opacity:.85}}><i className="ti ti-note"/> {view.note}</div>}
-        {(view.points||[]).map((p,i)=>{const ci=crsCur(view);const cm=(p.photos||[]).filter(x=>x.kind==='cmr'),cg=(p.photos||[]).filter(x=>x.kind==='cargo');
-          return<div key={p.id} data-testid="crs-vpt" style={{padding:'10px 12px',borderRadius:12,border:'1px solid '+(i===ci?'#4C9AFF':'rgba(255,255,255,.14)'),marginBottom:8,background:i===ci?'rgba(76,154,255,.08)':'transparent'}}>
-            <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-              <span style={{width:26,height:26,borderRadius:'50%',background:p.st==='done'?'#3B8F4E':i===ci?'#185FA5':'#5A6575',color:'#fff',display:'inline-flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:12}}>{i+1}</span>
-              <b>{p.type==='unload'?'Rozładunek':'Załadunek'}</b><span style={{fontSize:12,fontWeight:700,color:crsStColor(p.st==='todo'&&i===ci?'enroute':p.st)}}>{p.st==='todo'?(i===ci?'jeszcze nie ruszył':'oczekuje'):crsStLabel(p,CRS_UI.pl)}</span>
-              {(p.date||p.time)&&<span style={{fontSize:12,opacity:.75,marginLeft:'auto'}}><i className="ti ti-clock"/> {[p.date,p.time].filter(Boolean).join(' ')}</span>}</div>
-            <div style={{marginTop:4,fontSize:13}}>{p.address}</div>
-            {p.note&&<div style={{fontSize:12,opacity:.8,marginTop:2}}>{p.note}</div>}
-            <div style={{fontSize:11,opacity:.7,marginTop:4,display:'flex',gap:10,flexWrap:'wrap'}}>{[['t_enroute','w drodze'],['t_arrived','na miejscu'],['t_working','rozpoczęto'],['t_done','zakończono']].filter(([k])=>p[k]).map(([k,l])=><span key={k}>{l}: {crsFmtT(p[k])}</span>)}</div>
-            {[['CMR',cm,'#4C9AFF'],['Towar',cg,'#F0A020']].map(([l,arr,col])=><div key={l} style={{marginTop:6,display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}><span style={{fontSize:11,fontWeight:700,color:col,width:48}}>{l} ({arr.length})</span>{arr.map(ph=><img key={ph.id} data-testid="crs-vthumb" src={parcelUrl(ph.path)} onClick={()=>setLb(parcelUrl(ph.path))} style={{width:54,height:54,objectFit:'cover',borderRadius:6,border:'1px solid rgba(255,255,255,.25)',cursor:'pointer'}}/>)}</div>)}
-          </div>;})}
-      </div></Modal>}
-    {form&&<Modal title={form._id?'Edytuj trasę kursu':'Nowy kurs'} onClose={()=>setForm(null)} xl fit>
-      <div data-testid="crs-form">
-        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:10,marginBottom:12}}>
-          <div><label style={C.lbl}>Kierowca</label><select data-testid="crs-driver" style={C.inp} value={form.driver_name} onChange={e=>setForm(f=>({...f,driver_name:e.target.value,vehicle_reg:f.vehicle_reg||vehOf(e.target.value)}))}><option value="">— wybierz —</option>{drivers.map(d=>{const n=((d.first_name||'')+' '+(d.last_name||'')).trim();return<option key={d.id} value={n}>{n}</option>;})}</select></div>
-          <div><label style={C.lbl}>Pojazd</label><input style={C.inp} value={form.vehicle_reg||''} onChange={e=>setForm(f=>({...f,vehicle_reg:e.target.value}))}/></div>
-          <div><label style={C.lbl}>Nr zlecenia / opis</label><input data-testid="crs-ref" style={C.inp} value={form.ref||''} onChange={e=>setForm(f=>({...f,ref:e.target.value}))}/></div>
-        </div>
-        <div style={{fontSize:13,fontWeight:700,marginBottom:6}}>Punkty trasy (w kolejności jazdy)</div>
-        {form.points.map((p,i)=>{const lock=p.st==='done';
-          return<div key={p.id} data-testid="crs-fpt" style={{border:'1px solid rgba(255,255,255,.18)',borderRadius:12,padding:10,marginBottom:8,opacity:lock?.6:1}}>
-            <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:6,flexWrap:'wrap'}}>
-              <b style={{width:22}}>{i+1}.</b>
-              {[['load','Załadunek'],['unload','Rozładunek']].map(([k,l])=><button key={k} type="button" disabled={lock} onClick={()=>upd(i,{type:k})} style={{...C.btn,...(p.type===k?{background:k==='load'?'#185FA5':'#3B8F4E',color:'#fff',borderColor:'transparent'}:null)}}>{l}</button>)}
-              {lock&&<span style={{fontSize:11}}>zakończony — zablokowany</span>}
-              <span style={{marginLeft:'auto',display:'flex',gap:4}}>
-                <button type="button" style={C.btn} disabled={lock} onClick={()=>move(i,-1)}><i className="ti ti-arrow-up"/></button>
-                <button type="button" style={C.btn} disabled={lock} onClick={()=>move(i,1)}><i className="ti ti-arrow-down"/></button>
-                <button type="button" style={{...C.btn,color:'#FF9E96'}} disabled={lock} onClick={()=>setForm(f=>({...f,points:f.points.filter((_,j)=>j!==i)}))}><i className="ti ti-trash"/></button></span></div>
-            <textarea data-testid="crs-addr" disabled={lock} rows={2} placeholder="Adres (ulica, kod, miasto, kraj)" style={{...C.inp,resize:'vertical'}} value={p.address} onChange={e=>upd(i,{address:e.target.value})}/>
-            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginTop:6}}>
-              <input type="date" disabled={lock} style={C.inp} value={p.date||''} onChange={e=>upd(i,{date:e.target.value})}/>
-              <input disabled={lock} placeholder="Godzina / okno, np. 08:00-12:00" style={C.inp} value={p.time||''} onChange={e=>upd(i,{time:e.target.value})}/></div>
-            <input disabled={lock} placeholder="Uwagi dla kierowcy (kontakt, rampa…)" style={{...C.inp,marginTop:6}} value={p.note||''} onChange={e=>upd(i,{note:e.target.value})}/>
-          </div>;})}
-        <div style={{display:'flex',gap:8,marginBottom:12}}>
-          <button type="button" data-testid="crs-addpt-load" style={C.btn} onClick={()=>setForm(f=>({...f,points:[...f.points,{...CRS_EMPTY_PT(),type:'load'}]}))}><i className="ti ti-plus"/> Załadunek</button>
-          <button type="button" data-testid="crs-addpt-unload" style={C.btn} onClick={()=>setForm(f=>({...f,points:[...f.points,{...CRS_EMPTY_PT(),type:'unload'}]}))}><i className="ti ti-plus"/> Rozładunek</button></div>
-        {err&&<div style={{color:'#FF9E96',fontSize:12,marginBottom:8}}>{err}</div>}
-        <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}>
-          <button style={C.btn} onClick={()=>setForm(null)}>Anuluj</button>
-          <button data-testid="crs-save" style={C.btnP} disabled={!!busy} onClick={save}><i className="ti ti-send"/> {busy||(form._id?'Zapisz zmiany':'Wyślij kierowcy')}</button></div>
-      </div></Modal>}
-    {lb&&<div onClick={()=>setLb(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,.88)',zIndex:3000,display:'flex',alignItems:'center',justifyContent:'center'}}><img src={lb} style={{maxWidth:'96%',maxHeight:'92%',borderRadius:6}}/></div>}
-  </div>;
-};
 
 const DriverPortal=({token,lang,onSection})=>{
   const [trip,setTrip]=useState(null);
@@ -14140,7 +14142,7 @@ const DriverPortal=({token,lang,onSection})=>{
   useEffect(()=>{if(onSection)onSection(section);},[section]);
   const [msgUnread,setMsgUnread]=useState(0); // MESSENGER
   const msgName=trip&&trip.driver_name;
-  const msgCfg=useMemo(()=>msgName?{sbUrl:SB_URL,sbKey:SB_KEY,role:'driver',selfName:msgName,threadKey:StarMessenger.threadKey(msgName),vapidPublicKey:MSG_VAPID_PUBLIC||undefined,swUrl:MSG_SW_URL,lang:lang==='ru'?'ru':'pl',translate:msgTranslate}:null,[msgName,lang]);
+  const msgCfg=useMemo(()=>msgName?{sbUrl:SB_URL,sbKey:SB_KEY,role:'driver',selfName:msgName,threadKey:StarMessenger.threadKey(msgName),vapidPublicKey:MSG_VAPID_PUBLIC||undefined,swUrl:MSG_SW_URL,lang:lang==='ru'?'ru':'pl',uiLang:lang,translate:msgTranslate}:null,[msgName,lang]);
   const [showFuelForm,setShowFuelForm]=useState(false);
   const [saving,setSaving]=useState(false);
   const [savedMsg,setSavedMsg]=useState('');
@@ -14156,12 +14158,6 @@ const DriverPortal=({token,lang,onSection})=>{
   const [rgRegs,setRgRegs]=useState([]);const [rgAcc,setRgAcc]=useState([]);
   const rgLoad=async()=>{if(!trip||!trip.driver_name)return;try{const r=await rgGet('regulations','data->>published=eq.true');const a=await rgGet('reg_acceptances','data->>driver_name=eq.'+encodeURIComponent(trip.driver_name));setRgRegs(r);setRgAcc(a);}catch(e){}};
   useEffect(()=>{rgLoad();},[trip&&trip.driver_name]);
-  const [crsList,setCrsList]=useState([]);
-  const crsLoad=async()=>{if(!trip||!trip.driver_name)return;try{setCrsList(await rgGet('courses','data->>driver_name=eq.'+encodeURIComponent(trip.driver_name)+'&data->>status=eq.aktywny'));}catch(e){}};
-  useEffect(()=>{crsLoad();const t=setInterval(()=>{if(!document.hidden)crsLoad();},30000);return()=>clearInterval(t);},[trip&&trip.driver_name]);
-  const crsC=crsList[0]||null;const crsL=CRS_UI[lang]||CRS_UI.pl;
-  const crsSeen=(()=>{try{return crsC?Number(localStorage.getItem('crs_seen_'+crsC._id)||0):0;}catch(e){return 0;}})();
-  const crsBadge=!!(crsC&&(crsSeen===0||(crsC.rev||1)>crsSeen));
   const rgPending=rgRegs.filter(r=>{const a=rgAccOf(rgAcc,r,{id:myDriver&&myDriver.id,name:trip&&trip.driver_name});return !(a&&(a.v||1)>=(r.v||1));}).length;
   const [finesFilter,setFinesFilter]=useState(null); // null | 'rozliczone' | 'nierozliczone'
   const [eurRate,setEurRate]=useState(0);
@@ -14469,7 +14465,6 @@ const DriverPortal=({token,lang,onSection})=>{
       {/* EKRAN STARTOWY — kafelki */}
       {!section&&<div style={{display:'flex',flexDirection:'column',gap:12}}>
         {[
-          ['kurs',crsL.title,'ti-route','#0E7C86',crsC?`${crsL.point} ${Math.max(0,crsCur(crsC))+1} ${crsL.of} ${(crsC.points||[]).length}`:crsL.tileD],
           ['paliwo','Tankowanie','ti-gas-station','#185FA5','Dodaj tankowanie, zobacz przebieg i litry'],
           ['przelew','Finanse wyjazdu','ti-cash','#3B6D11','Zobacz wszystkie wpisy, dodaj wydatek z paragonem'],
           ['checklista','Checklista pojazdu','ti-checklist','#854F0B','Sprawdź wyposażenie przed i po'],
@@ -14477,7 +14472,7 @@ const DriverPortal=({token,lang,onSection})=>{
           ['usterka','Zgłoś usterkę','ti-tool','#5F5E5A','Zgłoś problem z pojazdem'],
           ['dokumenty','Dokumenty','ti-file-text','#5F5E5A','Twój dokument IMI'],
           ['regulaminy','Regulaminy','ti-file-certificate','#7A3E9D',rgPending>0?`Do zaakceptowania: ${rgPending}`:'Zapoznaj się i zaakceptuj'],
-          ...(window.StarMessenger?[['wiadomosci','Wiadomości','ti-message-circle','#1F8F5F','Czat ze spedytorem']]:[]),
+          ...(window.StarMessenger?[['wiadomosci','Wiadomości i kurs','ti-message-circle','#1F8F5F','Czat ze spedytorem, trasa kursu, zdjęcia CMR']]:[]),
         ].map(([v,l,ic,color,desc])=>
           <button key={v} onClick={()=>setSection(v)} style={{background:'#fff',border:'1px solid #E3E7EC',borderRadius:12,padding:'14px 14px',display:'flex',alignItems:'center',gap:14,cursor:'pointer',textAlign:'left',boxShadow:'0 1px 2px rgba(16,25,34,0.04)'}}>
             <div style={{width:44,height:44,borderRadius:10,background:color+'1A',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><i className={`ti ${ic}`} style={{fontSize:22,color}}/></div>
@@ -14485,7 +14480,6 @@ const DriverPortal=({token,lang,onSection})=>{
               <div style={{fontSize:14,fontWeight:600,color:'#0F1A24'}}>{l}</div>
               <div style={{fontSize:11,color:'#888',marginTop:2}}>{desc}</div>
             </div>
-            {v==='kurs'&&crsBadge&&<span data-testid="crs-badge" style={{background:'#B45309',color:'#fff',borderRadius:12,fontSize:12,fontWeight:700,padding:'2px 9px'}}>!</span>}
             {v==='regulaminy'&&rgPending>0&&<span data-testid="rg-badge" style={{background:'#B45309',color:'#fff',borderRadius:12,fontSize:12,fontWeight:700,padding:'2px 9px'}}>{rgPending}</span>}
             {v==='wiadomosci'&&msgUnread>0&&<span style={{background:'#1F8F5F',color:'#fff',borderRadius:12,fontSize:12,fontWeight:700,padding:'2px 9px'}}>{msgUnread}</span>}
             <i className="ti ti-chevron-right" style={{color:'#B6BFCA',fontSize:18}}/>
@@ -14772,7 +14766,6 @@ const DriverPortal=({token,lang,onSection})=>{
         </div>;
       })()}
 
-      {section==='kurs'&&<DriverCourse driverName={trip.driver_name} lang={lang} courses={crsList} reload={crsLoad} onBack={()=>setSection(null)}/>}
       {section==='regulaminy'&&<DriverRegulations driverName={trip.driver_name} driverId={myDriver&&myDriver.id} country={myDriver&&myDriver.country} lang0={lang} regs={rgRegs} acc={rgAcc} reload={rgLoad}/>}
       {section==='checklista'&&<div>
         <div style={{fontSize:13,fontWeight:600,marginBottom:4}}>Checklista pojazdu</div>
@@ -15033,7 +15026,7 @@ function App({linkUser}){
   const isAdmin=!currentUser||!currentUser.profile||profile.role==='admin';
   const allowedModules0=isAdmin?MODS.map(m=>m.id):(profile.modules||['dashboard','orders','trips']);
   const isSpedAcc=!isAdmin&&(profile.modules||[]).includes('kadry')&&(profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator');
-  const allowedModules=isSpedAcc?[...new Set([...allowedModules0,'repairs','regulations','dispatch','courses'])]:allowedModules0; // konta spedytora zawsze mają Naprawy
+  const allowedModules=isSpedAcc?[...new Set([...allowedModules0,'repairs','regulations','dispatch'])]:allowedModules0; // konta spedytora zawsze mają Naprawy
   const visibleMods=MODS.filter(m=>allowedModules.includes(m.id)&&!(isSpedAcc&&(m.id==='kadry'||m.id==='repairs'))).map(m=>isSpedAcc&&m.id==='dispatch'?{...m,label:'Planer załadunku',short:'Planer',icon:'ti-box-multiple'}:m); // spedytor: bez zakładki Kadry (dane kierowców w Pojazdach)
 
   useEffect(()=>{
@@ -15086,7 +15079,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-20-r256</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-20-r258</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15160,7 +15153,6 @@ function App({linkUser}){
         {active==='kadry'&&!spedLimited&&<Kadry db={{...effectiveDb,drivers:db.drivers}} userRole={profile.role} viewOnly={spedLimited} meName={profile.full_name||''} nav={{trip:t=>{window.__tmTripFocus={id:t.id,driver:t.driver_name};setActive('trips');},driverTrips:n=>{window.__tmTripFocus={driver:n};setActive('trips');},driverFines:n=>{window.__tmFinesDriver=n;setActive('fines');},chat:allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined,gps:allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined}}/>}
         {active==='vehicles'&&<Vehicles limited={spedLimited} meName={profile.full_name||''} db={effectiveDb} onGoToRepairs={reg=>{setRepairFilter({vehicle:reg});setActive('repairs');}} onGoToGps={allowedModules.includes('gps')?(reg=>{window.__tmGpsFocus=reg;setActive('gps');}):undefined} onOpenChat={allowedModules.includes('komunikator')?(name=>{setActive('komunikator');setTimeout(()=>window.dispatchEvent(new CustomEvent('tm-open-thread',{detail:{name}})),30);}):undefined}/>}
         {active==='regulations'&&<Regulations db={effectiveDb} me={profile.full_name||''} isAdmin={isAdmin}/>}
-        {active==='courses'&&<Courses db={effectiveDb} me={profile.full_name||''} isAdmin={isAdmin}/>}
         {active==='repairs'&&<Repairs limited={spedLimited} onBack={()=>setActive('vehicles')} meName={profile.full_name||''} db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
         {active==='orders'&&<Orders limited={spedLimited} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
@@ -16021,7 +16013,7 @@ const DispatcherShell=({token})=>{
   const wrap=child=><div data-testid="disp-shell" style={{position:'fixed',inset:0,display:'flex',flexDirection:'column',background:'var(--bg)',color:'var(--tx,#fff)'}}>{child}</div>;
   if(st==='loading')return wrap(<div style={{margin:'auto',fontSize:13,opacity:.7}}>Ładowanie…</div>);
   if(st==='bad'||st==='err')return wrap(<div style={{margin:'auto',textAlign:'center',padding:24,maxWidth:340}}><i className="ti ti-link-off" style={{fontSize:34,opacity:.6}}/><div style={{fontSize:15,fontWeight:600,margin:'10px 0 6px'}}>{st==='bad'?'Link jest nieaktywny':'Brak połączenia'}</div><div style={{fontSize:12,opacity:.75,marginBottom:12}}>{st==='bad'?(why||'Poproś administratora o nowy link (Kadry → Twoja karta).'):'Sprawdź internet i spróbuj ponownie.'}</div><button style={C.btn} onClick={load}>Spróbuj ponownie</button></div>);
-  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry','orders','repairs','regulations','dispatch','courses'],full_name:name,email:''}}}/>;
+  if(!DISP_LINK_TEST&&me)return<App linkUser={{session:{access_token:'link',user:{id:'link-'+me.id}},profile:{role:'pracownik',modules:['komunikator','vehicles','gps','kadry','orders','repairs','regulations','dispatch'],full_name:name,email:''}}}/>;
   if(DISP_LINK_TEST)return wrap(<div data-testid="disp-test" style={{margin:'auto',fontSize:22,fontWeight:600}}>test linka</div>);
   return wrap(<>
     <div style={{display:'flex',alignItems:'center',gap:8,padding:'max(8px,env(safe-area-inset-top)) 12px 8px',borderBottom:'0.5px solid rgba(128,128,128,.3)'}}>
