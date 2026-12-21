@@ -1939,6 +1939,7 @@ const MOD_TABLES={
   paczkomaty:['tm_parcel_codes'],
   invoices:['tm_invoices','tm_orders','tm_contractors'],
   finanse:['tm_costs','tm_invoices','tm_orders','tm_contractors','tm_payroll'],
+  sharedinv:['tm_costs'],
   trips:['tm_trips','tm_drivers','tm_vehicles','tm_fines','tm_fuel_records'],
   fines:['tm_fines','tm_drivers','tm_vehicles'],
   tachografy:['tm_tacho_downloads','tm_tacho_files','tm_drivers','tm_vehicles'],
@@ -10534,8 +10535,197 @@ const readImportFile=async(file,out,warn,depth=0)=>{
   await handle(file.name||'plik',u8,depth);
 };
 
-const Finanse=({db})=>{
+// ===== WSPÓLNE FAKTURY ZAKUPOWE (blok przenośny: ta sama logika działa w aplikacji Transport i Obrót pojemników) =====
+// Jedna lista w tabeli `shared_invoices` (baza transportowa). Obie aplikacje czytają i zmieniają te same rekordy.
+// Właściciel faktury (owner) = 'transport' | 'obrot' | null. Po przypisaniu faktura trafia do kosztów właściciela
+// (powiązanie: koszt.shared_id), a status zapłaty ustawia właściciel w swoim pulpicie i jest widoczny na wspólnym ekranie.
+const SH_ME='transport';                       // w aplikacji mamy: 'obrot'
+const SH_URL=SB_URL, SH_HEADERS=SB_HEADERS;    // w aplikacji mamy: adres i klucz bazy transportowej
+const SH_OWNERS={transport:'Transport',obrot:'Obrót pojemników'};
+const SH_TABLE='shared_invoices';
+const shClean=o=>{const c={...o};delete c._id;delete c._at;return c;};
+const shGet=async()=>{
+  const r=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}?select=id,data,created_at&order=created_at.asc&limit=5000`,{headers:SH_HEADERS,cache:'no-store'});
+  if(r.status===404)throw new Error('Brak tabeli '+SH_TABLE+' w bazie — uruchom plik wspolne_faktury.sql w Supabase (SQL Editor).');
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  return (await r.json()).map(x=>({...x.data,_id:x.id,_at:x.created_at}));
+};
+const shInsertMany=async rows=>{
+  const r=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}`,{method:'POST',headers:{...SH_HEADERS,'Prefer':'return=minimal'},body:JSON.stringify(rows.map(d=>({data:shClean(d)})))});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+};
+// zmiana pojedynczej faktury: najpierw pobieramy aktualny rekord, żeby nie nadpisać zmian drugiej osoby
+const shUpdate=async(id,patchFn)=>{
+  const g=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}?id=eq.${id}&select=id,data`,{headers:SH_HEADERS,cache:'no-store'});
+  if(!g.ok)throw new Error('HTTP '+g.status);const rows=await g.json();if(!rows[0])throw new Error('Faktura już nie istnieje.');
+  const next={...rows[0].data,...patchFn(rows[0].data)};
+  const r=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}?id=eq.${id}`,{method:'PATCH',headers:{...SH_HEADERS,'Prefer':'return=minimal'},body:JSON.stringify({data:next})});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  return next;
+};
+const useSharedList=()=>{
+  const [list,setList]=useState(null);const [err,setErr]=useState('');const [loading,setLoading]=useState(false);
+  const alive=useRef(true);
+  const reload=useCallback(async()=>{setLoading(true);try{const l=await shGet();if(alive.current){setList(l);setErr('');}}catch(e){if(alive.current)setErr(e.message||'błąd');}if(alive.current)setLoading(false);},[]);
+  useEffect(()=>{alive.current=true;reload();
+    const t=setInterval(()=>{if(!document.hidden)reload();},15000);
+    const on=()=>{if(!document.hidden)reload();};document.addEventListener('visibilitychange',on);
+    return()=>{alive.current=false;clearInterval(t);document.removeEventListener('visibilitychange',on);};},[reload]);
+  return{list,setList,err,loading,reload};
+};
+const shCostFrom=s=>({
+  id:gid(),shared_id:s._id,date:s.date||'',category:s.category||'',seller:s.seller||'',invoice_number:s.invoice_number||'',
+  amount_net:s.amount_net,vat_rate:s.vat_rate,amount_gross:s.amount_gross,currency:s.currency||'PLN',description:s.description||'',
+  type:'realne',paid:!!s.paid,...(s.paid_date?{paid_date:s.paid_date}:{}),ksef:!!(s.ksef||s.ksef_number),
+  ...(s.ksef_number?{ksef_number:s.ksef_number}:{}),...(s.seller_nip?{seller_nip:s.seller_nip}:{}),...(s.items&&s.items.length?{items:s.items}:{}),
+  ...(s.due_date?{due_date:s.due_date}:{}),...(s.seller_bank?{seller_bank:s.seller_bank}:{}),...(s.seller_addr?{seller_addr:s.seller_addr}:{}),...(s.sale_date?{sale_date:s.sale_date}:{}),
+});
+// Uzgadnianie: faktury przypisane do mnie → koszty u mnie; zmiana/usunięcie → znikają; status zapłaty z kosztu → wspólna lista
+const useSharedSync=(list,costs,setCosts,who,costsReady)=>{
+  const made=useRef(new Set()),pushed=useRef(new Set());
+  useEffect(()=>{
+    if(!list||!costsReady||!Array.isArray(costs))return;
+    const byId=new Map(list.map(s=>[s._id,s]));
+    const toAdd=[],link={},drop=new Set(),push=[];
+    for(const s of list){
+      if(s.deleted||s.owner!==SH_ME)continue;
+      const linked=costs.find(c=>c.shared_id===s._id);
+      if(linked){if(!!linked.paid!==!!s.paid)push.push({s,c:linked});continue;}
+      if(made.current.has(s._id))continue;
+      const dup=findDupCost(s,costs.filter(c=>!c.shared_id));
+      made.current.add(s._id);
+      if(dup){link[dup.id]={shared_id:s._id};if(!!dup.paid!==!!s.paid)push.push({s,c:dup});}
+      else toAdd.push(shCostFrom(s));
+    }
+    costs.forEach(c=>{if(!c.shared_id)return;const s=byId.get(c.shared_id);if(s&&(s.deleted||s.owner!==SH_ME))drop.add(c.id);});
+    if(toAdd.length||drop.size||Object.keys(link).length)
+      setCosts(p=>[...p.filter(c=>!drop.has(c.id)).map(c=>link[c.id]?{...c,...link[c.id]}:c),...toAdd]);
+    push.forEach(({s,c})=>{const k=s._id+':'+(!!c.paid);if(pushed.current.has(k))return;pushed.current.add(k);
+      shUpdate(s._id,()=>({paid:!!c.paid,paid_date:c.paid?(c.paid_date||today()):'',paid_by:who||''})).catch(()=>{pushed.current.delete(k);});});
+  },[list,costs,costsReady]);
+};
+const shMoney=v=>{const n=parseFloat(String(v==null?'':v).replace(/\s/g,'').replace(',','.'));return isNaN(n)?'':n.toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2});};
+const SharedInvoices=({db,who})=>{
   const [costs,setCosts]=db.costs;
+  const {list,setList,err,loading,reload}=useSharedList();
+  const costsReady=!!(TM_REG.tm_costs&&TM_REG.tm_costs.at);
+  useSharedSync(list,costs,setCosts,who,costsReady);
+  const [month,setMonth]=usePS('SH1.month',()=>today().slice(0,7));
+  const [fOwner,setFOwner]=usePS('SH1.owner','');     // ''|'none'|'transport'|'obrot'
+  const [fPaid,setFPaid]=usePS('SH1.paid','');         // ''|'paid'|'unpaid'
+  const [q,setQ]=useState('');
+  const [imp,setImp]=useState(null);const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');
+  const live=(list||[]).filter(s=>!s.deleted);
+  const inMonth=live.filter(s=>(s.date||'').startsWith(month));
+  const cnt={all:inMonth.length,none:inMonth.filter(s=>!s.owner).length,transport:inMonth.filter(s=>s.owner==='transport').length,obrot:inMonth.filter(s=>s.owner==='obrot').length};
+  const rows=inMonth.filter(s=>{
+    if(fOwner==='none'&&s.owner)return false;if(fOwner&&fOwner!=='none'&&s.owner!==fOwner)return false;
+    if(fPaid==='paid'&&!s.paid)return false;if(fPaid==='unpaid'&&s.paid)return false;
+    if(q){const t=q.toLowerCase();if(!(s.seller||'').toLowerCase().includes(t)&&!(s.invoice_number||'').toLowerCase().includes(t)&&!(s.description||'').toLowerCase().includes(t))return false;}
+    return true;}).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.seller||'').localeCompare(String(b.seller||'')));
+  // podpowiedź właściciela: wcześniejsze faktury tego samego sprzedawcy, wszystkie przypisane tak samo
+  const hint=useMemo(()=>{const m={};live.forEach(s=>{if(!s.owner)return;const k=(onlyDigits(s.seller_nip)||normSeller(s.seller));if(!k)return;(m[k]=m[k]||new Set()).add(s.owner);});return s=>{const k=(onlyDigits(s.seller_nip)||normSeller(s.seller));const o=k&&m[k];return o&&o.size===1?[...o][0]:null;};},[list]);
+  const patchLocal=(id,p)=>setList(l=>(l||[]).map(s=>s._id===id?{...s,...p}:s));
+  const setOwner=async(s,owner)=>{
+    if(s.owner===owner)return;
+    if(s.owner&&s.paid&&!confirm('Ta faktura jest oznaczona jako zapłacona ('+SH_OWNERS[s.owner]+'). Na pewno zmienić właściciela na „'+SH_OWNERS[owner]+'"?'))return;
+    const p={owner,owner_by:who||'',owner_at:new Date().toISOString(),...(s.owner&&s.owner!==owner?{paid:false,paid_date:'',paid_by:''}:{})};
+    patchLocal(s._id,p);
+    try{await shUpdate(s._id,()=>p);}catch(e){alert('Nie udało się zapisać: '+e.message);reload();}
+  };
+  const del=async s=>{
+    if(!confirm('Usunąć fakturę '+(s.invoice_number||'')+' ('+(s.seller||'')+') ze wspólnej listy u wszystkich?'+(s.owner?'\nZniknie też z kosztów: '+SH_OWNERS[s.owner]+'.':'')))return;
+    patchLocal(s._id,{deleted:true});
+    try{await shUpdate(s._id,()=>({deleted:true,deleted_by:who||'',deleted_at:new Date().toISOString()}));}catch(e){alert('Nie udało się usunąć: '+e.message);reload();}
+  };
+  const readFiles=async e=>{
+    const files=Array.from(e.target.files||[]);e.target.value='';if(!files.length)return;
+    setBusy(true);setMsg('');
+    try{
+      const raw=[],warn=[];
+      for(const f of files){try{await readImportFile(f,raw,warn);}catch(er){warn.push((f.name||'plik')+' ('+er.message+')');}}
+      const merged=mergeImportRows(raw);
+      if(!merged.length){alert('Nie znaleziono faktur w wybranych plikach. Obsługiwane: XML z KSeF, ZIP z XML oraz CSV z nagłówkami.'+(warn.length?'\n\nPominięte: '+warn.join(', '):''));}
+      else{
+        const have=(list||[]).filter(s=>!s.deleted);const acc=[];
+        const news=[],dups=[];
+        merged.forEach(r=>{const d=findDupCost(r,have)||findDupCost(r,acc);if(d)dups.push(r);else{news.push(r);acc.push(r);}});
+        setImp({news,dups,warn});
+      }
+    }catch(er){alert('Błąd wczytywania: '+er.message);}
+    setBusy(false);
+  };
+  const confirmImport=async()=>{
+    if(!imp||!imp.news.length){setImp(null);return;}
+    setBusy(true);
+    try{
+      const at=new Date().toISOString();
+      const recs=imp.news.map(r=>({date:r.date||'',category:r.category||'',seller:r.seller||'',invoice_number:r.invoice_number||'',amount_net:r.amount_net,vat_rate:r.vat_rate,amount_gross:r.amount_gross,currency:r.currency||'PLN',description:r.description||'',
+        ksef:!!(r.ksef||r.ksef_number),...(r.ksef_number?{ksef_number:r.ksef_number}:{}),...(r.seller_nip?{seller_nip:r.seller_nip}:{}),...(r.items&&r.items.length?{items:r.items}:{}),
+        ...(r.due_date?{due_date:r.due_date}:{}),...(r.seller_bank?{seller_bank:r.seller_bank}:{}),...(r.seller_addr?{seller_addr:r.seller_addr}:{}),...(r.sale_date?{sale_date:r.sale_date}:{}),
+        owner:null,paid:false,uploaded_by:who||'',uploaded_at:at}));
+      await shInsertMany(recs);
+      const first=(imp.news.find(r=>r.date)||{}).date;if(first)setMonth(first.slice(0,7));
+      setMsg('Dodano '+recs.length+' faktur'+(imp.dups.length?' (pominięto '+imp.dups.length+' już istniejących)':'')+'.');setImp(null);await reload();
+    }catch(er){alert('Nie udało się zapisać: '+er.message);}
+    setBusy(false);
+  };
+  const shiftMonth=d=>{let y=+month.slice(0,4),m=+month.slice(5,7)+d;if(m<1){m=12;y--;}if(m>12){m=1;y++;}setMonth(y+'-'+String(m).padStart(2,'0'));};
+  const ownBtn=(s,o)=>{const on=s.owner===o;const col=o==='transport'?'#185FA5':'#B8730A';
+    return<button data-testid={'sh-own-'+o} onClick={()=>setOwner(s,o)} style={{...C.btn,padding:'3px 9px',fontSize:11,fontWeight:on?700:500,...(on?{background:col,color:'#fff',borderColor:col}:{})}}>{SH_OWNERS[o]}</button>;};
+  return<div data-testid="sh-root">
+    <div style={{...C.card,display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+      <div style={{fontSize:15,fontWeight:700,flex:1,minWidth:200}}><i className="ti ti-files" style={{marginRight:6}}/>Faktury zakupowe — wspólne
+        <div style={{fontSize:11,fontWeight:400,opacity:.65}}>Ta sama lista widoczna u {SH_OWNERS.transport} i {SH_OWNERS.obrot}. Przypisanie, status i usuwanie działają u obojga.</div></div>
+      <label style={{...C.btnP,cursor:busy?'default':'pointer',position:'relative',overflow:'hidden',opacity:busy?.6:1}}>{busy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> Wczytywanie...</>:<><i className="ti ti-upload"/> Wgraj pliki (CSV / XML / ZIP)</>}
+        <input data-testid="sh-upload" type="file" multiple accept=".csv,.xml,.zip,text/csv,text/xml,application/xml,application/zip,application/x-zip-compressed" onChange={readFiles} disabled={busy} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
+      <button style={C.btn} onClick={reload} title="Odśwież"><i className={'ti ti-refresh'+(loading?' tm-spin':'')}/></button>
+    </div>
+    {err&&<div data-testid="sh-err" style={{...C.card,borderColor:'#E5484D',color:'#E5484D',fontSize:12}}>{err}</div>}
+    {msg&&<div style={{...C.card,fontSize:12,color:'#3FB27F'}}>{msg}</div>}
+    <div style={C.card}>
+      <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:10}}>
+        <button style={{...C.btn,padding:'8px 12px'}} onClick={()=>shiftMonth(-1)}><i className="ti ti-chevron-left"/></button>
+        <input data-testid="sh-month" type="month" style={{...C.inp,width:170,fontWeight:700}} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/>
+        <button style={{...C.btn,padding:'8px 12px'}} onClick={()=>shiftMonth(1)}><i className="ti ti-chevron-right"/></button>
+        <div style={{display:'flex',gap:5,flexWrap:'wrap',marginLeft:6}}>
+          {[['','Wszystkie',cnt.all],['none','Nieprzypisane',cnt.none],['transport',SH_OWNERS.transport,cnt.transport],['obrot',SH_OWNERS.obrot,cnt.obrot]].map(([k,l,n])=>
+            <button key={k} data-testid={'sh-f-'+(k||'all')} style={{...C.btn,...(fOwner===k?{background:'#F2F4F7',color:'#0F1A24',fontWeight:700}:{}),...(k==='none'&&n>0?{borderColor:'#E0A030'}:{})}} onClick={()=>setFOwner(k)}>{l} <b>{n}</b></button>)}
+        </div>
+        <select style={{...C.inp,width:150}} value={fPaid} onChange={e=>setFPaid(e.target.value)}><option value="">Status: wszystkie</option><option value="paid">Zapłacone</option><option value="unpaid">Niezapłacone</option></select>
+        <input style={{...C.inp,width:190}} placeholder="Szukaj: sprzedawca, numer…" value={q} onChange={e=>setQ(e.target.value)}/>
+      </div>
+      {list===null&&!err&&<div style={{fontSize:12,opacity:.6,padding:10}}>Ładuję wspólną listę…</div>}
+      {list!==null&&rows.length===0&&<div style={{fontSize:12,opacity:.6,padding:14,textAlign:'center'}}>{inMonth.length===0?'Brak faktur w tym miesiącu. Wgraj pliki z Skanie.':'Brak faktur dla wybranych filtrów.'}</div>}
+      {rows.length>0&&<div style={{overflowX:'auto'}}><table data-testid="sh-table" style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+        <thead><tr>{['Data','Sprzedawca','Nr faktury','Netto','Brutto','Właściciel','Status','Dodał',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;return<tr key={s._id} data-testid="sh-row" data-owner={s.owner||''} style={!s.owner?{background:'rgba(224,160,48,.10)'}:null}>
+          <td style={C.td}>{s.date||'–'}</td>
+          <td style={{...C.td,fontWeight:500,maxWidth:230}}>{s.seller||'–'}{s.ksef_number&&<span style={{...bdg('blue'),fontSize:8,marginLeft:5}}>KSeF</span>}</td>
+          <td style={C.td}>{s.invoice_number||'–'}</td>
+          <td style={{...C.td,textAlign:'right',whiteSpace:'nowrap'}}>{shMoney(s.amount_net)}</td>
+          <td style={{...C.td,textAlign:'right',whiteSpace:'nowrap',fontWeight:600}}>{shMoney(s.amount_gross)} {s.currency&&s.currency!=='PLN'?s.currency:'zł'}</td>
+          <td style={C.td}><div style={{display:'flex',gap:5,flexWrap:'wrap',alignItems:'center'}}>{ownBtn(s,'transport')}{ownBtn(s,'obrot')}
+            {h&&<button data-testid="sh-hint" title="Wcześniej ten sprzedawca był przypisany tak samo — kliknij, aby przypisać" onClick={()=>setOwner(s,h)} style={{...C.btn,padding:'2px 7px',fontSize:10,opacity:.8,borderStyle:'dashed'}}>podpowiedź: {SH_OWNERS[h]}</button>}</div>
+            {s.owner&&s.owner_by&&<div style={{fontSize:9,opacity:.55,marginTop:2}}>przypisał(a): {s.owner_by}{s.owner_at?' · '+new Date(s.owner_at).toLocaleDateString('pl-PL'):''}</div>}</td>
+          <td style={C.td}>{!s.owner?<span style={{fontSize:10,opacity:.5}}>—</span>:<span data-testid="sh-status" style={bdg(s.paid?'green':'red')}>{s.paid?'Zapłacona'+(s.paid_date?' '+s.paid_date:''):'Niezapłacona'}</span>}</td>
+          <td style={{...C.td,fontSize:10,opacity:.7}}>{s.uploaded_by||'–'}</td>
+          <td style={C.td}><button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button></td>
+        </tr>;})}</tbody></table></div>}
+      <div style={{fontSize:10,opacity:.55,marginTop:8}}>Status zapłaty ustawiasz w swoim pulpicie (Finanse → Koszty). Tutaj jest tylko podgląd.</div>
+    </div>
+    {imp&&<Modal title="Import do wspólnej listy" onClose={()=>setImp(null)}>
+      <div style={{fontSize:13,lineHeight:1.7}}>Wczytano <b>{imp.news.length+imp.dups.length}</b> faktur: <b style={{color:'#3FB27F'}}>{imp.news.length} nowych</b>, {imp.dups.length} już jest na liście{imp.warn.length?<>, pominięto plików: {imp.warn.length}</>:null}.</div>
+      <div style={{fontSize:11,opacity:.7,marginTop:6}}>Nowe faktury trafią jako nieprzypisane — potem Ty lub druga osoba wskażecie właściciela.</div>
+      <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:14}}><button style={C.btn} onClick={()=>setImp(null)}>Anuluj</button><button data-testid="sh-import-ok" style={C.btnP} disabled={busy||!imp.news.length} onClick={confirmImport}><i className="ti ti-check"/> Dodaj {imp.news.length} faktur</button></div>
+    </Modal>}
+  </div>;
+};
+// ===== koniec bloku wspólnych faktur =====
+
+const Finanse=({db,who})=>{
+  const [costs,setCosts]=db.costs;
+  const shL=useSharedList();useSharedSync(shL.list,costs,setCosts,who,!!(TM_REG.tm_costs&&TM_REG.tm_costs.at));
   const [orders]=db.orders;const [invoices]=db.invoices;const [settings]=db.settings;
   const [costTab,setCostTab]=usePS('L6723.costTab','realne');
   const [modal,setModal]=useState(false);const [form,setForm]=useState({});
@@ -13944,6 +14134,7 @@ const MODS=[
   {id:'dispatch',label:'Plan tras',short:'Trasy',icon:'ti-route',mobile:true},
   {id:'invoices',label:'Faktury',short:'Faktury',icon:'ti-receipt',mobile:true},
   {id:'finanse',label:'Finanse',short:'Finanse',icon:'ti-wallet',mobile:true},
+  {id:'sharedinv',label:'Faktury wspólne',short:'Wspólne',icon:'ti-files',mobile:true},
   {id:'trips',label:'Wyjazdy',short:'Wyjazdy',icon:'ti-map-pin',mobile:true},
   {id:'fines',label:'Mandaty',short:'Mandaty',icon:'ti-alert-octagon',mobile:true},
   {id:'tachografy',label:'Tachografy',short:'Tacho',icon:'ti-clock-record',mobile:true},
@@ -14049,7 +14240,7 @@ const ALL_MODULES=[
   {id:'contractors',label:'Kontrahenci'},{id:'kadry',label:'Kadry'},
   {id:'vehicles',label:'Pojazdy'},{id:'repairs',label:'Naprawy'},{id:'fuel',label:'Paliwo'},
   {id:'orders',label:'Zlecenia'},{id:'invoices',label:'Faktury'},
-  {id:'finanse',label:'Finanse'},{id:'trips',label:'Wyjazdy'},{id:'tachografy',label:'Tachografy'},{id:'komunikator',label:'Komunikator'},{id:'dispatch',label:'Plan tras'},{id:'gps',label:'GPS'},{id:'planning',label:'Planowanie'},
+  {id:'finanse',label:'Finanse'},{id:'sharedinv',label:'Faktury wspólne'},{id:'trips',label:'Wyjazdy'},{id:'tachografy',label:'Tachografy'},{id:'komunikator',label:'Komunikator'},{id:'dispatch',label:'Plan tras'},{id:'gps',label:'GPS'},{id:'planning',label:'Planowanie'},
   {id:'fines',label:'Mandaty'},{id:'paczkomaty',label:'Paczkomaty'},{id:'settings',label:'Ustawienia'},
 ];
 const SPEDYTOR_MODULES=['vehicles','gps','kadry','orders','repairs','regulations','dispatch']; // spedytor: tylko pojazdy, GPS i Kadry (Kadry bez wchodzenia w dokumenty kierowcy)
@@ -15338,7 +15529,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r271</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r272</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15416,7 +15607,8 @@ function App({linkUser}){
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
         {active==='orders'&&<Orders limited={spedLimited} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
         {active==='invoices'&&<Invoices db={effectiveDb} pendingInvoice={pendingInvoice} onClearPending={()=>setPendingInvoice(null)} openPreviewId={invoicePreviewTarget} onPreviewOpened={()=>setInvoicePreviewTarget(null)} onInvoiceSavedFromOrder={()=>setActive('orders')} editId={invoiceEditTarget} onEditOpened={()=>setInvoiceEditTarget(null)} printInvoiceIds={invoicePrintIds} onPrintTriggered={()=>setInvoicePrintIds(null)}/>}
-        {active==='finanse'&&<Finanse db={effectiveDb}/>}
+        {active==='finanse'&&<Finanse db={effectiveDb} who={profile.full_name||''}/>}
+        {active==='sharedinv'&&<SharedInvoices db={effectiveDb} who={profile.full_name||''}/>}
         {active==='trips'&&<Trips db={effectiveDb}/>}
         {active==='fines'&&<Fines db={effectiveDb}/>}
         {active==='tachografy'&&<Tachografy db={effectiveDb}/>}
