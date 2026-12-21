@@ -4651,6 +4651,63 @@ const exportTripChecklist=async(trip,kind)=>{
   finally{host.remove();}
 };
 const DEFAULT_TECH_ITEMS=['Klocki hamulcowe','Opony (zużycie)','Olej silnikowy','Płyn chłodniczy','Płyn hamulcowy','Pasy/liny','Oświetlenie','Wycieraczki','Akumulator','Sprzęgło'];
+// ===== Faktury napraw: wiele plików; PDF wielostronicowy w dobrej jakości + pobieranie oryginału =====
+const invFilesOf=r=>{const a=r&&r.invoice_files;if(Array.isArray(a)&&a.length)return a;return r&&r.invoice_img?[{id:'legacy',url:r.invoice_img,name:r.invoice_name||'faktura',type:'image',pages:[r.invoice_img]}]:[];};
+const invSafe=n=>String(n||'plik').replace(/[^a-zA-Z0-9._-]/g,'_');
+const invLoadPdfjs=async()=>{if(window.pdfjsLib)return;await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';sc.onload=res;sc.onerror=()=>rej(new Error('Nie udało się wczytać czytnika PDF (brak internetu?)'));document.head.appendChild(sc);});window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';};
+const invProcessFile=async(file,onProg)=>{
+  const name=file.name||'faktura';const isPdf=file.type==='application/pdf'||/\.pdf$/i.test(name);
+  if(isPdf){
+    // oryginalny PDF idzie do chmury bez zmian (to jest plik do pobrania), a strony do podglądu renderujemy w wysokiej rozdzielczości
+    const orig=await sbUploadFile(file,'repairs/'+Date.now()+'_'+invSafe(name));
+    if(!orig)throw new Error('Nie udało się wysłać pliku PDF do chmury. Sprawdź internet i spróbuj ponownie.');
+    const pages=[];let pageCount=0,warn='';
+    try{
+      await invLoadPdfjs();
+      const buf=await file.arrayBuffer();
+      const pdf=await window.pdfjsLib.getDocument({data:buf}).promise;pageCount=pdf.numPages;
+      const n=Math.min(pdf.numPages,15);
+      for(let i=1;i<=n;i++){
+        if(onProg)onProg(name+' — strona '+i+'/'+n);
+        const page=await pdf.getPage(i);const v0=page.getViewport({scale:1});
+        const sc=Math.min(3,Math.max(1.5,1700/v0.width));const vp=page.getViewport({scale:sc});
+        const cv=document.createElement('canvas');cv.width=Math.round(vp.width);cv.height=Math.round(vp.height);
+        const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);
+        await page.render({canvasContext:cx,viewport:vp}).promise;
+        const u=await sbUploadBase64(cv.toDataURL('image/jpeg',0.88),invSafe(name).replace(/\.pdf$/i,'')+'_p'+i+'.jpg','repairs');
+        if(u)pages.push(u);
+      }
+      if(pageCount>n)warn='Podgląd pokazuje pierwsze '+n+' stron z '+pageCount+' — pełny plik jest do pobrania.';
+    }catch(e){warn='Nie udało się wygenerować podglądu ('+e.message+') — plik PDF został zapisany i można go pobrać.';}
+    return{id:gid(),url:orig,name,type:'pdf',pages,pageCount,warn};
+  }
+  if(onProg)onProg(name);
+  const du=await compressImage(file,2400,0.9);
+  if(!du)throw new Error('Nie udało się odczytać zdjęcia '+name);
+  const url=await sbUploadBase64(du,invSafe(name).replace(/\.[^.]+$/,'')+'.jpg','repairs');
+  if(!url)throw new Error('Nie udało się wysłać zdjęcia '+name+' do chmury.');
+  return{id:gid(),url,name:name.replace(/\.[^.]+$/,'')+'.jpg',type:'image',pages:[url]};
+};
+const invDownload=async(url,name)=>{
+  try{const r=await fetch(url);if(!r.ok)throw new Error('HTTP '+r.status);const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name||'faktura';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);}
+  catch(e){window.open(url,'_blank');}
+};
+const InvFilesView=({files,onRemove,compact})=><div data-testid="inv-files" style={{display:'flex',flexDirection:'column',gap:12}}>
+  {files.map((f,fi)=><div key={f.id||fi} data-testid="inv-file" style={{border:'0.5px solid rgba(0,0,0,0.12)',borderRadius:9,overflow:'hidden',background:'rgba(255,255,255,0.5)'}}>
+    <div style={{display:'flex',alignItems:'center',gap:8,padding:'7px 10px',background:'rgba(0,0,0,0.04)',flexWrap:'wrap'}}>
+      <i className={f.type==='pdf'?'ti ti-file-type-pdf':'ti ti-photo'} style={{fontSize:16,color:f.type==='pdf'?'#A32D2D':'#185FA5'}}/>
+      <div style={{flex:1,minWidth:100,fontSize:12,fontWeight:600,wordBreak:'break-all'}}>{f.name}{f.type==='pdf'&&f.pageCount?<span style={{fontWeight:400,color:'#888'}}> · {f.pageCount} str.</span>:null}</div>
+      <button data-testid="inv-dl" type="button" style={{...C.btn,fontSize:11,padding:'4px 9px'}} onClick={()=>invDownload(f.url,f.name)}><i className="ti ti-download"/> Pobierz</button>
+      <a href={f.url} target="_blank" rel="noreferrer" style={{...C.btn,fontSize:11,padding:'4px 9px',textDecoration:'none'}}><i className="ti ti-external-link"/> Otwórz</a>
+      {onRemove&&<button data-testid="inv-rm" type="button" style={{...C.btn,fontSize:11,padding:'4px 7px',color:'#A32D2D'}} onClick={()=>onRemove(f.id)}><i className="ti ti-trash"/></button>}
+    </div>
+    {f.warn&&<div style={{fontSize:11,color:'#854F0B',background:'#FAEEDA',padding:'5px 10px'}}>{f.warn}</div>}
+    <div style={{display:'flex',flexDirection:'column',gap:6,padding:6}}>
+      {(f.pages||[]).map((u,i)=><div key={i}>{(f.pages.length>1)&&<div style={{fontSize:10,color:'#888',margin:'0 0 2px 2px'}}>Strona {i+1}/{f.pages.length}</div>}<img data-testid="inv-page" src={u} onClick={()=>window.open(u,'_blank')} style={{width:'100%',display:'block',borderRadius:6,border:'0.5px solid rgba(0,0,0,0.1)',cursor:'zoom-in',background:'#fff'}}/></div>)}
+      {!(f.pages||[]).length&&<div style={{fontSize:11,color:'#888',padding:8}}>Brak podglądu — użyj „Pobierz".</div>}
+    </div>
+  </div>)}
+</div>;
 const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
   const canEd=r=>!limited||(!!r.added_by_sped&&r.added_by_sped===meName); // spedytor: tylko własne naprawy
   const [repairs,setRepairs]=db.repairs;
@@ -4712,23 +4769,26 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
   const [manualType,setManualType]=useState(false);
   const [invLoading,setInvLoading]=useState(false);
   const save=()=>{if(form.id)setRepairs(p=>p.map(x=>x.id===form.id?{...x,...form}:x));else setRepairs(p=>[...p,{...form,id:gid(),created_at:today(),...(limited?{added_by_sped:meName||'Spedytor'}:{added_by_user:meName||'administrator'})}]);setModal(false)};
-  const hInv=async e=>{const file=e.target.files[0];if(!file)return;setInvLoading(true);
-    try{
-      let dataUrl,fileType;
-      if(file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')){
-        const buf=await file.arrayBuffer();if(!window.pdfjsLib){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s);});window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';}
-        const pdf=await window.pdfjsLib.getDocument({data:buf}).promise;const page=await pdf.getPage(1);const vp=page.getViewport({scale:0.8});const canvas=document.createElement('canvas');canvas.width=vp.width;canvas.height=vp.height;await page.render({canvasContext:canvas.getContext('2d'),viewport:vp}).promise;
-        dataUrl=canvas.toDataURL('image/jpeg',0.85);fileType='pdf';
-      }else{
-        dataUrl=await new Promise(res=>{const rd=new FileReader();rd.onload=ev=>res(ev.target.result);rd.onerror=()=>res(null);rd.readAsDataURL(file);});
-        fileType='image';
-      }
-      if(dataUrl){
-        const url=await sbUploadBase64(dataUrl,file.name,'repairs');
-        setForm(p=>({...p,invoice_img:url||dataUrl,invoice_name:file.name,invoice_file_type:fileType}));
-        if(!url)alert('Nie udało się wysłać pliku do chmury. Zapisano tymczasowo lokalnie — spróbuj ponownie z internetem.');
-      }
-    }catch(err){alert('Błąd: '+err.message);}setInvLoading(false);e.target.value='';};
+  const [invProg,setInvProg]=useState('');const [invView,setInvView]=useState(null);
+  const invSet=(p,arr)=>({...p,invoice_files:arr,invoice_img:arr.length?(arr[0].pages&&arr[0].pages[0])||arr[0].url:null,invoice_name:arr.length?arr[0].name:null,invoice_file_type:arr.length?arr[0].type:null});
+  const addInvFiles=async files=>{
+    files=Array.from(files||[]).filter(Boolean);if(!files.length)return;
+    setInvLoading(true);const errs=[];
+    for(const file of files){
+      try{const ent=await invProcessFile(file,setInvProg);setForm(p=>invSet(p,[...invFilesOf(p),ent]));}
+      catch(err){errs.push(file.name+': '+err.message);}
+    }
+    setInvProg('');setInvLoading(false);
+    if(errs.length)alert('Nie wszystkie pliki zostały dodane:\n\n'+errs.join('\n'));
+  };
+  const hInv=e=>{const fs=Array.from(e.target.files||[]);e.target.value='';addInvFiles(fs);};
+  const remInv=id=>setForm(p=>invSet(p,invFilesOf(p).filter(f=>f.id!==id)));
+  // wklejanie (Ctrl+V) PDF-a lub zdjęcia, gdy okno naprawy jest otwarte
+  useEffect(()=>{
+    if(!modal)return;
+    const h=e=>{const fs=Array.from((e.clipboardData&&e.clipboardData.files)||[]).filter(f=>f.type==='application/pdf'||(f.type||'').startsWith('image/'));if(fs.length){e.preventDefault();addInvFiles(fs);}};
+    document.addEventListener('paste',h);return()=>document.removeEventListener('paste',h);
+  },[modal]);
   const addRT=()=>{const t=newType.trim();if(!t||repairTypes.includes(t))return;setRepairTypes(p=>[...p,t]);setNewType('')};
   const remRT=t=>{setRepairTypes(p=>p.filter(x=>x!==t));if(form.repair_type===t)setForm(p=>({...p,repair_type:''}))};
   const F=(k,l,t='text',full=false)=>(<div style={full?{gridColumn:'span 2'}:{}}><label style={C.lbl}>{l}</label>{t==='textarea'?<textarea style={{...C.inp,height:60,resize:'vertical'}} value={form[k]||''} onChange={e=>setForm(p=>({...p,[k]:e.target.value}))}/>:<input style={C.inp} type={t} value={form[k]||''} onChange={e=>setForm(p=>({...p,[k]:e.target.value}))}/>}</div>);
@@ -4770,7 +4830,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
         <td style={C.td}>{r.cost_net?`${parseFloat(r.cost_net).toFixed(2)} zł`:'–'}</td>
         <td style={C.td}>{r.cost?`${parseFloat(r.cost).toFixed(2)} zł`:'–'}</td>
         <td style={C.td}><span style={bdg(sc(r.status))}>{r.status||'nowa'}</span></td>
-        <td style={C.td}>{r.invoice_img?<span style={{...bdg('blue'),cursor:canEd(r)?'pointer':'default'}} onClick={()=>{if(!canEd(r))return;setForm(r);setManualType(!repairTypes.includes(r.repair_type)&&!!r.repair_type);setModal(true)}}><i className="ti ti-receipt" style={{marginRight:2}}/>Faktura</span>:<span style={{color:'#aaa',fontSize:10}}>–</span>}</td>
+        <td style={C.td}>{invFilesOf(r).length?<span data-testid="rep-inv" style={{...bdg('blue'),cursor:(canEd(r)||!limited)?'pointer':'default'}} onClick={()=>{if(canEd(r)||!limited)setInvView(r);}}><i className="ti ti-receipt" style={{marginRight:2}}/>Faktura{invFilesOf(r).length>1?' ('+invFilesOf(r).length+')':''}</span>:<span style={{color:'#aaa',fontSize:10}}>–</span>}</td>
         <td style={C.td}>{canEd(r)?<><button data-testid="rep-edit" style={{...C.btn,padding:'2px 5px'}} onClick={()=>{setForm(r);setManualType(!repairTypes.includes(r.repair_type)&&!!r.repair_type);setModal(true)}}><i className="ti ti-edit"/></button><button data-testid="rep-del" style={{...C.btn,padding:'2px 5px',marginLeft:3}} onClick={()=>{
           if(r.service_col&&r.vehicle_reg){setVehicles(p=>p.map(v=>{if(v.registration!==r.vehicle_reg)return v;const sh={...v.service_history};delete sh[String(r.service_col)];return{...v,service_history:sh};}));}
           setRepairs(p=>p.filter(x=>x.id!==r.id));
@@ -4791,6 +4851,10 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
       return groups.flatMap(g=>[rowEl(g.head,{g}),...(openGrp[g.key]?g.older.map(x=>rowEl(x,{old:true})):[])]);
     })()}</tbody>
     </table>{filtered.length===0&&<div style={{textAlign:'center',padding:20,color:'#888',fontSize:11}}>Brak wyników</div>}</div>
+    {invView&&<Modal title={'Faktura — '+(invView.vehicle_reg||'')+' · '+(invView.date||'')} onClose={()=>setInvView(null)} wide>
+      <InvFilesView files={invFilesOf(invView)}/>
+      <div style={{display:'flex',justifyContent:'flex-end',marginTop:12}}><button style={C.btn} onClick={()=>setInvView(null)}>Zamknij</button></div>
+    </Modal>}
     {modal&&<Modal title={form.id?'Edytuj naprawę':'Dodaj naprawę'} onClose={()=>setModal(false)} wide>
       {mechTag(form)&&<div style={{marginBottom:8}}>{mechTag(form)}</div>}{spedTag(form)&&<div style={{marginBottom:8}}>{spedTag(form)}</div>}
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
@@ -4883,13 +4947,13 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
         </div>);
       })()}
       <div style={{marginTop:12,borderTop:'0.5px solid rgba(0,0,0,0.08)',paddingTop:12}}>
-        <div style={C.secT}>Faktura za naprawę</div>
+        <div style={C.secT}>Faktura za naprawę — dokumenty{invFilesOf(form).length>1?' ('+invFilesOf(form).length+')':''}</div>
         <div style={{display:'flex',gap:7,flexWrap:'wrap',alignItems:'center',marginBottom:8}}>
-          <label style={{...C.btnP,cursor:'pointer',position:'relative',overflow:'hidden'}}>{invLoading?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> Wczytywanie...</>:<><i className="ti ti-upload"/> Wgraj PDF/zdjęcie</>}<input type="file" accept=".pdf,application/pdf,image/*" onChange={hInv} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}} disabled={invLoading}/></label>
+          <label style={{...C.btnP,cursor:'pointer',position:'relative',overflow:'hidden'}}>{invLoading?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> {invProg||'Wczytywanie...'}</>:<><i className="ti ti-upload"/> Wgraj PDF/zdjęcia</>}<input data-testid="inv-input" type="file" multiple accept=".pdf,application/pdf,image/*" onChange={hInv} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}} disabled={invLoading}/></label>
           <label style={{...C.btn,cursor:'pointer',position:'relative',overflow:'hidden'}}><i className="ti ti-camera"/> Zdjęcie<input type="file" accept="image/*" capture="environment" onChange={hInv} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}} disabled={invLoading}/></label>
-          {form.invoice_img&&<span style={{fontSize:11,color:'#3B6D11',display:'flex',alignItems:'center',gap:4}}><i className="ti ti-circle-check"/>{form.invoice_name}<button style={{...C.btn,padding:'1px 4px',marginLeft:4}} onClick={()=>setForm(p=>({...p,invoice_img:null,invoice_name:null}))}><i className="ti ti-trash"/></button></span>}
+          <span style={{fontSize:10,color:'#888'}}>Można dodać kilka plików; Ctrl+V wkleja PDF lub zdjęcie. PDF wielostronicowy pokazuje wszystkie strony.</span>
         </div>
-        {form.invoice_img&&<img src={form.invoice_img} style={{width:'100%',borderRadius:7,border:'0.5px solid rgba(0,0,0,0.1)'}}/>}
+        {invFilesOf(form).length>0&&<InvFilesView files={invFilesOf(form)} onRemove={remInv}/>}
       </div>
       {!limited&&<div style={{marginTop:12,borderTop:'0.5px solid rgba(0,0,0,0.08)',paddingTop:12}}>
         <div style={C.secT}>Zarządzaj typami naprawy</div>
@@ -15206,7 +15270,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-20-r261</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r262</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
