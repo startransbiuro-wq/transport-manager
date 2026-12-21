@@ -455,7 +455,17 @@ const makeApi=cfg=>{
     // usuwanie wiadomości (tylko administrator) — wymaga polityki DELETE w Supabase (regulaminy_tabele.sql)
     async del(id){
       const r=await fetch(`${rest}msg_messages?id=eq.${enc(id)}`,{method:'DELETE',headers:{...H,'Prefer':'return=representation'}});
-      const rows=await j(r);if(!rows||!rows.length)throw new Error('Baza nie pozwala usuwać wiadomości (brak polityki DELETE na msg_messages).');
+      const rows=await j(r);
+      if(!rows||!rows.length){
+        // 0 usuniętych wierszy: albo wiadomość już nie istnieje (usunięta wcześniej — widać ją tylko z pamięci podręcznej), albo brak polityki DELETE
+        const g=await j(await fetch(`${rest}msg_messages?select=id&id=eq.${enc(id)}`,{headers:H,cache:'no-store'}));
+        if(g&&g.length)throw new Error('Baza nie pozwala usuwać wiadomości (brak polityki DELETE na msg_messages).');
+      }
+    },
+    // które z podanych wiadomości (od daty) nadal istnieją na serwerze — do czyszczenia pamięci podręcznej z usuniętych
+    async idsSince(thread,since){
+      const g=await j(await fetch(`${rest}msg_messages?select=id&thread_id=eq.${enc(thread)}&created_at=gte.${enc(since)}&limit=1000`,{headers:H,cache:'no-store'}));
+      return g||[];
     },
     // KURS: ostatnia karta kursu w wątku oraz wszystkie wiadomości danego kursu (karta, zmiany stanu, zdjęcia)
     async courseLastCard(thread){
@@ -1091,6 +1101,19 @@ function useThreadStore(cfg,api,thread,threadName,active,rtStatus,peerReadAt,tic
     (async()=>{try{
       if(cursor.current){const d=await api.newer(thread,cursor.current);if(!dead)merge(d,thread);}
       else{const rows=await api.older(thread,null,50);if(!dead){setHasMore(rows.length>=50);merge(rows,thread);}}
+    }catch{}
+    // uzgodnienie: wiadomości usunięte na serwerze (np. przez admina) znikają też z pamięci podręcznej tego urządzenia
+    try{
+      const c=lsGet('msgs:'+thread,[]).filter(m=>m.id&&m.created_at);
+      if(c.length){
+        const since=c[0].created_at;const alive=new Set((await api.idsSince(thread,since)).map(x=>x.id));
+        if(!dead&&alive.size>=0){
+          const gone=new Set(c.filter(m=>!alive.has(m.id)).map(m=>m.id));
+          if(gone.size&&alive.size<1000){
+            setMessages(p=>{const n=p.filter(m=>!(m.id&&gone.has(m.id)));if(n.length!==p.length)persist(n,thread);return n.length===p.length?p:n;});
+          }
+        }
+      }
     }catch{}})();
     return()=>{dead=true;};
   // eslint-disable-next-line
@@ -1184,7 +1207,11 @@ function useThreadStore(cfg,api,thread,threadName,active,rtStatus,peerReadAt,tic
   const markLoaded=useCallback(m=>{const k=m.id||m.client_id;if(!loaded.current.has(k)){loaded.current.add(k);lsSet('loaded',[...loaded.current].slice(-300));}},[]);
 
   const receive=useCallback(row=>{if(row&&row.id&&!ids.current.has(row.id))merge([row],row.thread_id);},[merge]);
-  const removeMsg=useCallback(id=>{setMessages(p=>{const n=p.filter(m=>m.id!==id);return n.length===p.length?p:n;});},[]);
+  const removeMsg=useCallback(id=>{
+    setMessages(p=>{const n=p.filter(m=>m.id!==id);return n.length===p.length?p:n;});
+    // usuń też z pamięci podręcznej (inaczej wiadomość wraca po ponownym otwarciu czatu)
+    try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(LS_PREFIX+'msgs:')){const a=JSON.parse(localStorage.getItem(k)||'[]');const b=a.filter(m=>m.id!==id);if(b.length!==a.length)localStorage.setItem(k,JSON.stringify(b));}}}catch(e){}
+  },[]);
   return{receive,removeMsg,messages,hasMore,loadingOlder,loadOlder,sendText,sendImage,sendMeta,sendLocation,sendRoute,sendParcel,retry,otherReadAt:peerReadAt,blobUrls:blobs.current,loadedSet:loaded.current,markLoaded,status:rtStatus};
 }
 
@@ -15286,7 +15313,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r266</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r267</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
