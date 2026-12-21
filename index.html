@@ -10614,6 +10614,7 @@ const SharedInvoices=({db,who})=>{
   const [fOwner,setFOwner]=usePS('SH1.owner','');     // ''|'none'|'transport'|'obrot'
   const [fPaid,setFPaid]=usePS('SH1.paid','');         // ''|'paid'|'unpaid'
   const [q,setQ]=useState('');
+  const [sel,setSel]=useState([]);
   const [imp,setImp]=useState(null);const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');
   const live=(list||[]).filter(s=>!s.deleted);
   const inMonth=live.filter(s=>(s.date||'').startsWith(month));
@@ -10670,6 +10671,25 @@ const SharedInvoices=({db,who})=>{
     }catch(er){alert('Nie udało się zapisać: '+er.message);}
     setBusy(false);
   };
+  const selRows=rows.filter(s=>sel.includes(s._id));
+  const allSel=rows.length>0&&selRows.length===rows.length;
+  const toggleSel=id=>setSel(a=>a.includes(id)?a.filter(x=>x!==id):[...a,id]);
+  const bulkOwner=async owner=>{
+    const t=selRows.filter(s=>s.owner!==owner);if(!t.length){setSel([]);return;}
+    const paidN=t.filter(s=>s.owner&&s.paid).length;
+    if(paidN&&!confirm(paidN+' z zaznaczonych faktur jest oznaczonych jako zapłacone. Na pewno zmienić właściciela na „'+SH_OWNERS[owner]+'" dla wszystkich ('+t.length+')?'))return;
+    setBusy(true);const at=new Date().toISOString();let fail=0;
+    for(const s of t){const p={owner,owner_by:who||'',owner_at:at,...(s.owner&&s.owner!==owner?{paid:false,paid_date:'',paid_by:''}:{})};
+      patchLocal(s._id,p);try{await shUpdate(s._id,()=>p);}catch(e){fail++;}}
+    setBusy(false);setSel([]);setMsg('Przypisano '+(t.length-fail)+' faktur: '+SH_OWNERS[owner]+'.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
+  };
+  const bulkDel=async()=>{
+    if(!selRows.length)return;
+    if(!confirm('Usunąć zaznaczone faktury ('+selRows.length+') ze wspólnej listy u wszystkich?\nZniknie też z kosztów właścicieli.'))return;
+    setBusy(true);let fail=0;const at=new Date().toISOString();
+    for(const s of selRows){patchLocal(s._id,{deleted:true});try{await shUpdate(s._id,()=>({deleted:true,deleted_by:who||'',deleted_at:at}));}catch(e){fail++;}}
+    setBusy(false);setSel([]);setMsg('Usunięto '+(selRows.length-fail)+' faktur.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
+  };
   const shiftMonth=d=>{let y=+month.slice(0,4),m=+month.slice(5,7)+d;if(m<1){m=12;y--;}if(m>12){m=1;y++;}setMonth(y+'-'+String(m).padStart(2,'0'));};
   const ownBtn=(s,o)=>{const on=s.owner===o;const col=o==='transport'?'#185FA5':'#B8730A';
     return<button data-testid={'sh-own-'+o} onClick={()=>setOwner(s,o)} style={{...C.btn,padding:'3px 9px',fontSize:11,fontWeight:on?700:500,...(on?{background:col,color:'#fff',borderColor:col}:{})}}>{SH_OWNERS[o]}</button>;};
@@ -10681,6 +10701,13 @@ const SharedInvoices=({db,who})=>{
         <input data-testid="sh-upload" type="file" multiple accept=".csv,.xml,.zip,text/csv,text/xml,application/xml,application/zip,application/x-zip-compressed" onChange={readFiles} disabled={busy} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
       <button style={C.btn} onClick={reload} title="Odśwież"><i className={'ti ti-refresh'+(loading?' tm-spin':'')}/></button>
     </div>
+    {selRows.length>0&&<div data-testid="sh-bulk" style={{...C.card,display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',borderColor:'#185FA5'}}>
+      <b style={{fontSize:13}}>Zaznaczono: {selRows.length}</b>
+      <span style={{fontSize:11,opacity:.7}}>Przypisz wszystkie do:</span>
+      <button data-testid="sh-bulk-transport" disabled={busy} style={{...C.btn,background:'#185FA5',color:'#fff',borderColor:'#185FA5'}} onClick={()=>bulkOwner('transport')}>{SH_OWNERS.transport}</button>
+      <button data-testid="sh-bulk-obrot" disabled={busy} style={{...C.btn,background:'#B8730A',color:'#fff',borderColor:'#B8730A'}} onClick={()=>bulkOwner('obrot')}>{SH_OWNERS.obrot}</button>
+      <button data-testid="sh-bulk-del" disabled={busy} style={{...C.btn,color:'#E5484D',borderColor:'#E5484D'}} onClick={bulkDel}><i className="ti ti-trash"/> Usuń zaznaczone</button>
+      <button style={{...C.btn,marginLeft:'auto'}} onClick={()=>setSel([])}>Odznacz</button></div>}
     {err&&<div data-testid="sh-err" style={{...C.card,borderColor:'#E5484D',color:'#E5484D',fontSize:12}}>{err}</div>}
     {msg&&<div style={{...C.card,fontSize:12,color:'#3FB27F'}}>{msg}</div>}
     <div style={C.card}>
@@ -10698,8 +10725,9 @@ const SharedInvoices=({db,who})=>{
       {list===null&&!err&&<div style={{fontSize:12,opacity:.6,padding:10}}>Ładuję wspólną listę…</div>}
       {list!==null&&rows.length===0&&<div style={{fontSize:12,opacity:.6,padding:14,textAlign:'center'}}>{inMonth.length===0?'Brak faktur w tym miesiącu. Wgraj pliki z Skanie.':'Brak faktur dla wybranych filtrów.'}</div>}
       {rows.length>0&&<div style={{overflowX:'auto'}}><table data-testid="sh-table" style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
-        <thead><tr>{['Data','Sprzedawca','Nr faktury','Netto','Brutto','Właściciel','Status','Dodał',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;return<tr key={s._id} data-testid="sh-row" data-owner={s.owner||''} style={!s.owner?{background:'rgba(224,160,48,.10)'}:null}>
+        <thead><tr><th style={C.th}><input data-testid="sh-selall" type="checkbox" checked={allSel} onChange={()=>setSel(allSel?[]:rows.map(s=>s._id))}/></th>{['Data','Sprzedawca','Nr faktury','Netto','Brutto','Właściciel','Status','Dodał',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;return<tr key={s._id} data-testid="sh-row" data-owner={s.owner||''} style={sel.includes(s._id)?{background:'rgba(24,95,165,.18)'}:!s.owner?{background:'rgba(224,160,48,.10)'}:null}>
+          <td style={C.td}><input data-testid="sh-sel" type="checkbox" checked={sel.includes(s._id)} onChange={()=>toggleSel(s._id)}/></td>
           <td style={C.td}>{s.date||'–'}</td>
           <td style={{...C.td,fontWeight:500,maxWidth:230}}>{s.seller||'–'}{s.ksef_number&&<span style={{...bdg('blue'),fontSize:8,marginLeft:5}}>KSeF</span>}</td>
           <td style={C.td}>{s.invoice_number||'–'}</td>
@@ -15529,7 +15557,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r273</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r274</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
