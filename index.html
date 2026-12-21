@@ -2948,12 +2948,6 @@ const DriverTiles=({viewOnly,onOpenDocs,rows,trips,fines,cfg,gpsMap,hasGps,eurRa
           <i className="ti ti-steering-wheel" style={{fontSize:26,color:'#178A5E'}}/>
           <div style={{fontSize:18,fontWeight:700,marginTop:4,letterSpacing:'.02em',color:'#185FA5',wordBreak:'break-word'}}>{nm}<DrvFlag c={d.country}/></div>
         </div>
-        {(()=>{const acc=bankCompact(d0.bank_account);
-          return acc?<div data-testid="drv-tile-bank" style={{marginTop:10,padding:'8px 10px',borderRadius:10,border:'0.5px solid rgba(128,128,128,.4)',background:'rgba(128,128,128,.08)'}}>
-            <div style={{fontSize:9,opacity:.7,letterSpacing:'.05em',textTransform:'uppercase'}}><i className="ti ti-building-bank" style={{marginRight:3}}/>Nr rachunku{d0.bank_name?' · '+d0.bank_name:''}</div>
-            <div data-testid="drv-tile-bank-nr" style={{fontSize:12.5,fontWeight:700,marginTop:3,fontFamily:'monospace',wordBreak:'break-word',lineHeight:1.35}}>{bankFmt(acc)}</div>
-            <CopyBtn text={acc} testid="drv-tile-bank-copy"/>
-          </div>:(!viewOnly?<div data-testid="drv-tile-bank-empty" onClick={()=>onOpen(d0)} title="Dodaj numer rachunku w karcie kierowcy" style={{marginTop:10,padding:'7px 10px',borderRadius:10,border:'0.5px dashed rgba(128,128,128,.4)',fontSize:11,opacity:.55,cursor:'pointer'}}><i className="ti ti-building-bank" style={{marginRight:4}}/>brak nr rachunku</div>:null);})()}
         {P('trip')&&<div data-testid="drv-tile-trip" style={{marginTop:10}}>{act?<div data-testid="drv-trip-link" title="Przejdź do wyjazdu" onClick={()=>onGoTrip&&onGoTrip(act)} style={{cursor:'pointer',padding:'9px 10px',borderRadius:10,border:'0.5px solid rgba(128,128,128,.4)',background:'rgba(128,128,128,.07)'}}>
           <div style={{fontSize:9,opacity:.7,letterSpacing:'.05em',textTransform:'uppercase'}}>{act.status==='aktywny'?'Aktualny wyjazd':'Zaplanowany wyjazd'}</div>
           <div style={{fontSize:17,fontWeight:700,marginTop:2}}><i className="ti ti-truck" style={{color:act.status==='aktywny'?'#3FB27F':'#F0A020',marginRight:5}}/>{act.vehicle_reg||'–'}</div>
@@ -2976,6 +2970,12 @@ const DriverTiles=({viewOnly,onOpenDocs,rows,trips,fines,cfg,gpsMap,hasGps,eurRa
           <button data-testid="drv-hist-trips" style={{...C.btn,flex:1,fontSize:11,padding:'4px 6px'}} onClick={()=>onGoDriverTrips&&onGoDriverTrips(nm)}><i className="ti ti-route"/> Wyjazdy ({ti.length})</button>
           <button data-testid="drv-hist-fines" style={{...C.btn,flex:1,fontSize:11,padding:'4px 6px'}} onClick={()=>onGoDriverFines&&onGoDriverFines(nm)}><i className="ti ti-receipt"/> Mandaty ({nF})</button>
         </div>}
+        {(()=>{const acc=bankCompact(d0.bank_account);
+          return acc?<div data-testid="drv-tile-bank" style={{marginTop:10,paddingTop:6,borderTop:'0.5px solid rgba(128,128,128,.25)',display:'flex',alignItems:'center',justifyContent:'center',gap:6,flexWrap:'wrap'}}>
+            <span style={{fontSize:9,opacity:.6}}><i className="ti ti-building-bank" style={{marginRight:2}}/>{d0.bank_name?d0.bank_name+' · ':''}</span>
+            <span data-testid="drv-tile-bank-nr" style={{fontSize:9.5,opacity:.8,fontFamily:'monospace',wordBreak:'break-all'}}>{bankFmt(acc)}</span>
+            <CopyBtn small text={acc} label="Kopiuj" testid="drv-tile-bank-copy"/>
+          </div>:(!viewOnly?<div data-testid="drv-tile-bank-empty" onClick={()=>onOpen(d0)} title="Dodaj numer rachunku w karcie kierowcy" style={{marginTop:10,paddingTop:6,borderTop:'0.5px solid rgba(128,128,128,.25)',fontSize:9.5,opacity:.5,cursor:'pointer'}}><i className="ti ti-building-bank" style={{marginRight:3}}/>brak nr rachunku</div>:null);})()}
       </div>;
     })}
     {sorted.length===0&&<div style={{opacity:.6,fontSize:12}}>Brak kierowców.</div>}
@@ -3063,12 +3063,12 @@ const DRV_SECTIONS=[
 // numer rachunku kierowcy: czytelny zapis + kopiowanie bez spacji
 const bankCompact=a=>String(a||'').replace(/\s+/g,'').toUpperCase();
 const bankFmt=a=>{const n=bankCompact(a);if(/^\d{26}$/.test(n))return n.slice(0,2)+' '+n.slice(2).replace(/(\d{4})/g,'$1 ').trim();if(/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(n))return n.replace(/(.{4})/g,'$1 ').trim();return String(a||'').trim();};
-const CopyBtn=({text,label,testid})=>{const [ok,setOk]=useState(false);
+const CopyBtn=({text,label,testid,small})=>{const [ok,setOk]=useState(false);
   const go=async e=>{e.stopPropagation();
     try{await navigator.clipboard.writeText(text);}
     catch(_){const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(__){prompt('Skopiuj:',text);}ta.remove();}
     setOk(true);setTimeout(()=>setOk(false),1800);};
-  return<button type="button" data-testid={testid||'copy-btn'} onClick={go} style={{...C.btn,marginTop:8,padding:'5px 12px',fontSize:12,fontWeight:600,color:ok?'#3FB27F':'#185FA5'}}><i className={'ti '+(ok?'ti-check':'ti-copy')}/> {ok?'Skopiowano ✓':(label||'Kopiuj numer')}</button>;};
+  return<button type="button" data-testid={testid||'copy-btn'} onClick={go} style={{...C.btn,...(small?{marginTop:0,padding:'1px 6px',fontSize:9.5,fontWeight:600}:{marginTop:8,padding:'5px 12px',fontSize:12,fontWeight:600}),color:ok?'#3FB27F':'#185FA5'}}><i className={'ti '+(ok?'ti-check':'ti-copy')}/> {ok?'Skopiowano ✓':(label||'Kopiuj numer')}</button>;};
 const drvSecInfo=(s,d)=>{
   const sx=(t,sub,st)=>({st,big:t,sub});
   if(s.k==='bank'){const a=bankCompact(d.bank_account);return{st:a?'neutral':'miss',big:a?bankFmt(a):'BRAK',sub:[d.bank_name||''].filter(Boolean)};}
@@ -15338,7 +15338,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r270</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r271</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
