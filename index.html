@@ -10630,8 +10630,8 @@ const SharedInvoices=({db,who})=>{
   const patchLocal=(id,p)=>setList(l=>(l||[]).map(s=>s._id===id?{...s,...p}:s));
   const setOwner=async(s,owner)=>{
     if(s.owner===owner)return;
-    if(s.owner&&s.paid&&!confirm('Ta faktura jest oznaczona jako zapłacona ('+SH_OWNERS[s.owner]+'). Na pewno zmienić właściciela na „'+SH_OWNERS[owner]+'"?'))return;
-    const p={owner,owner_by:who||'',owner_at:new Date().toISOString(),...(s.owner&&s.owner!==owner?{paid:false,paid_date:'',paid_by:''}:{})};
+    if(s.owner&&s.paid&&!confirm('Ta faktura jest oznaczona jako zapłacona ('+SH_OWNERS[s.owner]+'). Na pewno '+(owner?'zmienić właściciela na „'+SH_OWNERS[owner]+'"':'odpiąć ją od właściciela (będzie nieprzypisana)')+'?'))return;
+    const p={owner:owner||null,owner_by:owner?(who||''):'',owner_at:owner?new Date().toISOString():'',...(s.owner&&s.owner!==owner?{paid:false,paid_date:'',paid_by:''}:{})};
     patchLocal(s._id,p);
     try{await shUpdate(s._id,()=>p);}catch(e){alert('Nie udało się zapisać: '+e.message);reload();}
   };
@@ -10678,11 +10678,11 @@ const SharedInvoices=({db,who})=>{
   const bulkOwner=async owner=>{
     const t=selRows.filter(s=>s.owner!==owner);if(!t.length){setSel([]);return;}
     const paidN=t.filter(s=>s.owner&&s.paid).length;
-    if(paidN&&!confirm(paidN+' z zaznaczonych faktur jest oznaczonych jako zapłacone. Na pewno zmienić właściciela na „'+SH_OWNERS[owner]+'" dla wszystkich ('+t.length+')?'))return;
+    if(paidN&&!confirm(paidN+' z zaznaczonych faktur jest oznaczonych jako zapłacone. Na pewno '+(owner?'zmienić właściciela na „'+SH_OWNERS[owner]+'"':'odpiąć od właściciela')+' dla wszystkich ('+t.length+')?'))return;
     setBusy(true);const at=new Date().toISOString();let fail=0;
-    for(const s of t){const p={owner,owner_by:who||'',owner_at:at,...(s.owner&&s.owner!==owner?{paid:false,paid_date:'',paid_by:''}:{})};
+    for(const s of t){const p={owner:owner||null,owner_by:owner?(who||''):'',owner_at:owner?at:'',...(s.owner&&s.owner!==owner?{paid:false,paid_date:'',paid_by:''}:{})};
       patchLocal(s._id,p);try{await shUpdate(s._id,()=>p);}catch(e){fail++;}}
-    setBusy(false);setSel([]);setMsg('Przypisano '+(t.length-fail)+' faktur: '+SH_OWNERS[owner]+'.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
+    setBusy(false);setSel([]);setMsg((owner?'Przypisano '+(t.length-fail)+' faktur: '+SH_OWNERS[owner]:'Odpięto '+(t.length-fail)+' faktur (nieprzypisane)')+'.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
   };
   const bulkDel=async()=>{
     if(!selRows.length)return;
@@ -10693,7 +10693,7 @@ const SharedInvoices=({db,who})=>{
   };
   const shiftMonth=d=>{let y=+month.slice(0,4),m=+month.slice(5,7)+d;if(m<1){m=12;y--;}if(m>12){m=1;y++;}setMonth(y+'-'+String(m).padStart(2,'0'));};
   const ownBtn=(s,o)=>{const on=s.owner===o;const col=o==='transport'?'#185FA5':'#B8730A';
-    return<button data-testid={'sh-own-'+o} onClick={()=>setOwner(s,o)} style={{...C.btn,padding:'3px 9px',fontSize:11,fontWeight:on?700:500,...(on?{background:col,color:'#fff',borderColor:col}:{})}}>{SH_OWNERS[o]}</button>;};
+    return<button data-testid={'sh-own-'+o} title={on?'Kliknij ponownie, aby odpiąć (nieprzypisana)':undefined} onClick={()=>setOwner(s,on?null:o)} style={{...C.btn,padding:'3px 9px',fontSize:11,fontWeight:on?700:500,...(on?{background:col,color:'#fff',borderColor:col}:{})}}>{SH_OWNERS[o]}</button>;};
   return<div data-testid="sh-root">
     <div style={{...C.card,display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
       <div style={{fontSize:15,fontWeight:700,flex:1,minWidth:200}}><i className="ti ti-files" style={{marginRight:6}}/>Faktury zakupowe — wspólne
@@ -10707,6 +10707,7 @@ const SharedInvoices=({db,who})=>{
       <span style={{fontSize:11,opacity:.7}}>Przypisz wszystkie do:</span>
       <button data-testid="sh-bulk-transport" disabled={busy} style={{...C.btn,background:'#185FA5',color:'#fff',borderColor:'#185FA5'}} onClick={()=>bulkOwner('transport')}>{SH_OWNERS.transport}</button>
       <button data-testid="sh-bulk-obrot" disabled={busy} style={{...C.btn,background:'#B8730A',color:'#fff',borderColor:'#B8730A'}} onClick={()=>bulkOwner('obrot')}>{SH_OWNERS.obrot}</button>
+      <button data-testid="sh-bulk-none" disabled={busy} style={C.btn} onClick={()=>bulkOwner(null)}>Nieprzypisane</button>
       <button data-testid="sh-bulk-del" disabled={busy} style={{...C.btn,color:'#E5484D',borderColor:'#E5484D'}} onClick={bulkDel}><i className="ti ti-trash"/> Usuń zaznaczone</button>
       <button style={{...C.btn,marginLeft:'auto'}} onClick={()=>setSel([])}>Odznacz</button></div>}
     {err&&<div data-testid="sh-err" style={{...C.card,borderColor:'#E5484D',color:'#E5484D',fontSize:12}}>{err}</div>}
@@ -15575,7 +15576,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r276</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r277</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
