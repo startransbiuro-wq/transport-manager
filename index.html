@@ -2794,7 +2794,7 @@ const ImiQuickModal=({driver,initialFiles,onClose,setDrivers})=>{
   const upd=(id,k,v)=>setDocs(p=>p.map(x=>x.id===id?{...x,[k]:v}:x));
   const save=()=>{setDrivers(p=>p.map(x=>x.id===driver.id?{...x,imi_documents:docs,no_scan:{...(x.no_scan||{}),imi:noScan}}:x));onClose();};
   const inp={...C.inp,padding:'4px 7px',fontSize:12};
-  return(<Modal title={'Dokumenty IMI — '+(driver.first_name||'')+' '+(driver.last_name||'')} onClose={onClose}>
+  return(<Modal title={'Dokumenty IMI — '+(driver.first_name||'')+' '+(driver.last_name||'')} onClose={onClose} xl fit>
     <datalist id="imi-countries">{IMI_COUNTRIES.map(c=><option key={c} value={c}/>)}</datalist>
     {docs.length>0?<div data-testid="imi-drop" {...dropZone(add)} style={{display:'flex',alignItems:'center',gap:10,marginBottom:10,padding:'8px 10px',borderRadius:10,border:'1.5px solid #3FB27F',background:'rgba(63,178,127,.12)'}}>
       <i className="ti ti-circle-check-filled" style={{color:'#3FB27F',fontSize:18}}/><span style={{flex:1,fontSize:12,fontWeight:600,color:'#3FB27F'}}>{busy?'Wgrywam…':'Wgrane pliki IMI: '+docs.length}</span>
@@ -3116,7 +3116,7 @@ const FileCard=({url,name,meta,onDelete,testid,dl})=>{
       {dl!==false&&<DlBtn url={url} name={name}/>}
       {onDelete&&<button type="button" style={{...C.btn,padding:'3px 9px',fontSize:11,color:'#E24B4A'}} title="Usuń plik" onClick={onDelete}><i className="ti ti-trash"/></button>}
     </div>
-    {prev&&<div style={{marginTop:6}}>{pdf?<iframe src={url} title="podgląd" style={{width:'100%',height:340,border:'none',borderRadius:6,background:'#fff'}}/>:<img src={url} alt="" style={{maxWidth:'100%',maxHeight:340,borderRadius:6}}/>}</div>}
+    {prev&&<div data-testid="filecard-preview" style={{marginTop:6}}>{pdf?<iframe src={url} title="podgląd" style={{width:'100%',height:'min(82vh,1100px)',minHeight:420,border:'none',borderRadius:6,background:'#fff'}}/>:<img src={url} alt="" onClick={()=>window.open(url,'_blank')} title="Kliknij, aby otworzyć w pełnym rozmiarze" style={{width:'100%',height:'auto',borderRadius:6,background:'#fff',cursor:'zoom-in'}}/>}</div>}
   </div>;
 };
 const drvNewPeriod=()=>({id:gid(),permit:{from:'',to:'',files:[]},noStart:{date:'',files:[]},start:{filed:'',date:'',files:[]},handover:{working_time:'',hours:'',declared:'',files:[]},ended:false,end:{notified:'',date:'',files:[]}});
@@ -15286,7 +15286,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r265</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r266</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
