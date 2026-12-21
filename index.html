@@ -4769,7 +4769,7 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
   const [manualType,setManualType]=useState(false);
   const [invLoading,setInvLoading]=useState(false);
   const save=()=>{if(form.id)setRepairs(p=>p.map(x=>x.id===form.id?{...x,...form}:x));else setRepairs(p=>[...p,{...form,id:gid(),created_at:today(),...(limited?{added_by_sped:meName||'Spedytor'}:{added_by_user:meName||'administrator'})}]);setModal(false)};
-  const [invProg,setInvProg]=useState('');const [invView,setInvView]=useState(null);
+  const [invProg,setInvProg]=useState('');const [invDrag,setInvDrag]=useState(false);const [invView,setInvView]=useState(null);
   const invSet=(p,arr)=>({...p,invoice_files:arr,invoice_img:arr.length?(arr[0].pages&&arr[0].pages[0])||arr[0].url:null,invoice_name:arr.length?arr[0].name:null,invoice_file_type:arr.length?arr[0].type:null});
   const addInvFiles=async files=>{
     files=Array.from(files||[]).filter(Boolean);if(!files.length)return;
@@ -4787,7 +4787,17 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
   useEffect(()=>{
     if(!modal)return;
     const h=e=>{const fs=Array.from((e.clipboardData&&e.clipboardData.files)||[]).filter(f=>f.type==='application/pdf'||(f.type||'').startsWith('image/'));if(fs.length){e.preventDefault();addInvFiles(fs);}};
-    document.addEventListener('paste',h);return()=>document.removeEventListener('paste',h);
+    // przeciąganie plików: upuszczenie gdziekolwiek w oknie naprawy dodaje je do faktury
+    const hasFiles=e=>e.dataTransfer&&Array.from(e.dataTransfer.types||[]).includes('Files');
+    let cnt=0;
+    const over=e=>{if(!hasFiles(e))return;e.preventDefault();};
+    const enter=e=>{if(!hasFiles(e))return;cnt++;setInvDrag(true);};
+    const leave=e=>{if(!hasFiles(e))return;cnt=Math.max(0,cnt-1);if(!cnt)setInvDrag(false);};
+    const drop=e=>{if(!hasFiles(e))return;e.preventDefault();cnt=0;setInvDrag(false);
+      const fs=Array.from(e.dataTransfer.files||[]).filter(f=>f.type==='application/pdf'||(f.type||'').startsWith('image/')||/\.(pdf|jpe?g|png|webp|heic)$/i.test(f.name));
+      if(fs.length)addInvFiles(fs);else alert('Można dodać tylko PDF lub zdjęcia.');};
+    document.addEventListener('paste',h);document.addEventListener('dragover',over);document.addEventListener('dragenter',enter);document.addEventListener('dragleave',leave);document.addEventListener('drop',drop);
+    return()=>{document.removeEventListener('paste',h);document.removeEventListener('dragover',over);document.removeEventListener('dragenter',enter);document.removeEventListener('dragleave',leave);document.removeEventListener('drop',drop);setInvDrag(false);};
   },[modal]);
   const addRT=()=>{const t=newType.trim();if(!t||repairTypes.includes(t))return;setRepairTypes(p=>[...p,t]);setNewType('')};
   const remRT=t=>{setRepairTypes(p=>p.filter(x=>x!==t));if(form.repair_type===t)setForm(p=>({...p,repair_type:''}))};
@@ -4946,12 +4956,13 @@ const Repairs=({db,initialFilter,onFilterApplied,limited,meName,onBack})=>{
           </div>}
         </div>);
       })()}
-      <div style={{marginTop:12,borderTop:'0.5px solid rgba(0,0,0,0.08)',paddingTop:12}}>
+      <div data-testid="inv-zone" style={{marginTop:12,borderTop:'0.5px solid rgba(0,0,0,0.08)',paddingTop:12,borderRadius:10,...(invDrag?{outline:'3px dashed #2E9E55',outlineOffset:4,background:'rgba(46,158,85,0.10)'}:{})}}>
+        {invDrag&&<div style={{textAlign:'center',fontSize:14,fontWeight:700,color:'#2E9E55',padding:'14px 0'}}><i className="ti ti-cloud-upload" style={{fontSize:22,verticalAlign:'middle'}}/> Upuść pliki tutaj, aby dodać do faktury</div>}
         <div style={C.secT}>Faktura za naprawę — dokumenty{invFilesOf(form).length>1?' ('+invFilesOf(form).length+')':''}</div>
         <div style={{display:'flex',gap:7,flexWrap:'wrap',alignItems:'center',marginBottom:8}}>
           <label style={{...C.btnP,cursor:'pointer',position:'relative',overflow:'hidden'}}>{invLoading?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> {invProg||'Wczytywanie...'}</>:<><i className="ti ti-upload"/> Wgraj PDF/zdjęcia</>}<input data-testid="inv-input" type="file" multiple accept=".pdf,application/pdf,image/*" onChange={hInv} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}} disabled={invLoading}/></label>
           <label style={{...C.btn,cursor:'pointer',position:'relative',overflow:'hidden'}}><i className="ti ti-camera"/> Zdjęcie<input type="file" accept="image/*" capture="environment" onChange={hInv} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}} disabled={invLoading}/></label>
-          <span style={{fontSize:10,color:'#888'}}>Można dodać kilka plików; Ctrl+V wkleja PDF lub zdjęcie. PDF wielostronicowy pokazuje wszystkie strony.</span>
+          <span style={{fontSize:10,color:'#888'}}>Można dodać kilka plików, przeciągnąć je myszką w okno albo wkleić Ctrl+V. PDF wielostronicowy pokazuje wszystkie strony.</span>
         </div>
         {invFilesOf(form).length>0&&<InvFilesView files={invFilesOf(form)} onRemove={remInv}/>}
       </div>
@@ -15270,7 +15281,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r262</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r263</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
