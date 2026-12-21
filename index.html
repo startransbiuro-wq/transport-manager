@@ -10615,6 +10615,7 @@ const SharedInvoices=({db,who})=>{
   const [fPaid,setFPaid]=usePS('SH1.paid','');         // ''|'paid'|'unpaid'
   const [q,setQ]=useState('');
   const [sel,setSel]=useState([]);
+  const [openR,setOpenR]=useState([]);
   const [imp,setImp]=useState(null);const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');
   const live=(list||[]).filter(s=>!s.deleted);
   const inMonth=live.filter(s=>(s.date||'').startsWith(month));
@@ -10726,8 +10727,8 @@ const SharedInvoices=({db,who})=>{
       {list!==null&&rows.length===0&&<div style={{fontSize:12,opacity:.6,padding:14,textAlign:'center'}}>{inMonth.length===0?'Brak faktur w tym miesiącu. Wgraj pliki z Skanie.':'Brak faktur dla wybranych filtrów.'}</div>}
       {rows.length>0&&<div style={{overflowX:'auto'}}><table data-testid="sh-table" style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
         <thead><tr><th style={C.th}><input data-testid="sh-selall" type="checkbox" checked={allSel} onChange={()=>setSel(allSel?[]:rows.map(s=>s._id))}/></th>{['Data','Sprzedawca','Nr faktury','Netto','Brutto','Właściciel','Status','Dodał',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;return<tr key={s._id} data-testid="sh-row" data-owner={s.owner||''} style={sel.includes(s._id)?{background:'rgba(24,95,165,.18)'}:!s.owner?{background:'rgba(224,160,48,.10)'}:null}>
-          <td style={C.td}><input data-testid="sh-sel" type="checkbox" checked={sel.includes(s._id)} onChange={()=>toggleSel(s._id)}/></td>
+        <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;const isOpen=openR.includes(s._id);return<React.Fragment key={s._id}><tr data-testid="sh-row" data-owner={s.owner||''} style={sel.includes(s._id)?{background:'rgba(24,95,165,.18)'}:!s.owner?{background:'rgba(224,160,48,.10)'}:null}>
+          <td style={{...C.td,whiteSpace:'nowrap'}}><input data-testid="sh-sel" type="checkbox" checked={sel.includes(s._id)} onChange={()=>toggleSel(s._id)}/><button data-testid="sh-expand" title={isOpen?'Zwiń pozycje':'Pokaż pozycje faktury'} onClick={()=>setOpenR(a=>a.includes(s._id)?a.filter(x=>x!==s._id):[...a,s._id])} style={{...C.btn,padding:'1px 5px',border:'none',background:'transparent',marginLeft:2}}><i className={'ti '+(isOpen?'ti-chevron-up':'ti-chevron-down')}/></button></td>
           <td style={C.td}>{s.date||'–'}</td>
           <td style={{...C.td,fontWeight:500,maxWidth:230}}>{s.seller||'–'}{s.ksef_number&&<span style={{...bdg('blue'),fontSize:8,marginLeft:5}}>KSeF</span>}</td>
           <td style={C.td}>{s.invoice_number||'–'}</td>
@@ -10739,7 +10740,24 @@ const SharedInvoices=({db,who})=>{
           <td style={C.td}>{!s.owner?<span style={{fontSize:10,opacity:.5}}>—</span>:<span data-testid="sh-status" style={bdg(s.paid?'green':'red')}>{s.paid?'Zapłacona'+(s.paid_date?' '+s.paid_date:''):'Niezapłacona'}</span>}</td>
           <td style={{...C.td,fontSize:10,opacity:.7}}>{s.uploaded_by||'–'}</td>
           <td style={C.td}><button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button></td>
-        </tr>;})}</tbody></table></div>}
+        </tr>{isOpen&&<tr data-testid="sh-details"><td colSpan={10} style={{...C.td,background:'rgba(127,127,127,0.07)',padding:'8px 14px 12px 34px'}}>
+          {s.items&&s.items.length>0?<table style={{width:'100%',borderCollapse:'collapse',fontSize:11}}>
+            <thead><tr>{['Lp.','Pozycja','Ilość','Cena netto','Netto','VAT','Brutto'].map(t=><th key={t} style={{...C.th,fontSize:10,padding:'3px 8px'}}>{t}</th>)}</tr></thead>
+            <tbody>{s.items.map((it,i)=>{const n=parseFloat(it.net)||0,r=parseFloat(it.vat_rate),vt=it.vat!==''&&it.vat!==undefined?parseFloat(it.vat):(isNaN(r)?0:n*r/100);const gr=it.gross!==''&&it.gross!==undefined?parseFloat(it.gross):n+vt;return<tr key={i}>
+              <td style={{...C.td,padding:'3px 8px'}}>{it.nr||i+1}</td>
+              <td style={{...C.td,padding:'3px 8px'}}>{it.name||'–'}{it.gtu&&<span style={{...bdg('gray'),marginLeft:6,fontSize:9}}>{it.gtu}</span>}</td>
+              <td style={{...C.td,padding:'3px 8px'}}>{it.qty} {it.unit}</td>
+              <td style={{...C.td,padding:'3px 8px'}}>{it.price_net!==''&&it.price_net!==undefined?parseFloat(it.price_net).toFixed(2):'–'}</td>
+              <td style={{...C.td,padding:'3px 8px'}}>{n.toFixed(2)}</td>
+              <td style={{...C.td,padding:'3px 8px'}}>{isNaN(r)?(it.vat_rate||'–'):r+'%'}</td>
+              <td style={{...C.td,padding:'3px 8px'}}><strong>{gr.toFixed(2)} {s.currency||'PLN'}</strong></td>
+            </tr>;})}</tbody></table>:<div style={{fontSize:11,opacity:.6}}>Brak pozycji — ta faktura została dodana bez pliku XML (np. z CSV). Wgraj XML (lub ZIP) tej faktury, a pozycje uzupełnią się.</div>}
+          <div style={{marginTop:8,fontSize:10.5,opacity:.65,display:'flex',gap:16,flexWrap:'wrap'}}>
+            {s.ksef_number&&<span>Nr KSeF: <span style={{fontFamily:'monospace',userSelect:'all'}}>{s.ksef_number}</span></span>}
+            {s.seller_nip&&<span>NIP sprzedawcy: {s.seller_nip}</span>}
+            {s.sale_date&&<span>Data sprzedaży: {s.sale_date}</span>}
+            {s.due_date&&<span>Termin płatności: {s.due_date}</span>}
+          </div></td></tr>}</React.Fragment>;})}</tbody></table></div>}
       <div style={{fontSize:10,opacity:.55,marginTop:8}}>Status zapłaty ustawiasz w swoim pulpicie (Finanse → Koszty). Tutaj jest tylko podgląd.</div>
     </div>
     {imp&&<Modal title="Import do wspólnej listy" onClose={()=>setImp(null)}>
@@ -15557,7 +15575,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r274</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r275</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
