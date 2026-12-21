@@ -3028,6 +3028,7 @@ const drvSync=(o,sec)=>{
 };
 const DRV_SEC_KEYS={
   basic:['first_name','last_name','pesel','phones','phone','address','birth_date','country'],
+  bank:['bank_account','bank_name'],
   license:['license_number','license_issue','license_expiry','license_country','license_pdf','license_pdf_name'],
   ident:['id_type','id_number','id_issue','id_expiry','id_pdf','id_pdf_name','passport_expiry','passport_pdf','passport_pdf_name','id_card_pdf','id_card_pdf_name','pesel'],
   contracts:['contracts','employment_start','employment_end','contract_type'],
@@ -3041,6 +3042,7 @@ const DRV_SEC_KEYS={
 const DRV_SCAN_KEY={license:'license_pdf',ident:'id_pdf',card:'driver_card_pdf',cert:'driver_certificate_pdf',residence:'residence_pdf'};
 const DRV_SECTIONS=[
   {k:'basic',n:1,l:'Dane podstawowe',icon:'ti-user'},
+  {k:'bank',l:'Nr rachunku kierowcy',icon:'ti-building-bank'},
   {k:'license',n:2,l:'Prawo jazdy',icon:'ti-id',date:'license_expiry',file:'license_pdf',num:'license_number'},
   {k:'ident',n:3,l:'Dokument tożsamości',icon:'ti-id-badge-2',date:'id_expiry',file:'id_pdf',num:'id_number'},
   {k:'contracts',n:4,l:'Umowy',icon:'ti-file-text'},
@@ -3052,8 +3054,18 @@ const DRV_SECTIONS=[
   {k:'docs',l:'Inne dokumenty',icon:'ti-files'},
   {k:'other',l:'Status, stanowisko, stawka',icon:'ti-settings'},
 ];
+// numer rachunku kierowcy: czytelny zapis + kopiowanie bez spacji
+const bankCompact=a=>String(a||'').replace(/\s+/g,'').toUpperCase();
+const bankFmt=a=>{const n=bankCompact(a);if(/^\d{26}$/.test(n))return n.slice(0,2)+' '+n.slice(2).replace(/(\d{4})/g,'$1 ').trim();if(/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(n))return n.replace(/(.{4})/g,'$1 ').trim();return String(a||'').trim();};
+const CopyBtn=({text,label,testid})=>{const [ok,setOk]=useState(false);
+  const go=async e=>{e.stopPropagation();
+    try{await navigator.clipboard.writeText(text);}
+    catch(_){const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(__){prompt('Skopiuj:',text);}ta.remove();}
+    setOk(true);setTimeout(()=>setOk(false),1800);};
+  return<button type="button" data-testid={testid||'copy-btn'} onClick={go} style={{...C.btn,marginTop:8,padding:'5px 12px',fontSize:12,fontWeight:600,color:ok?'#3FB27F':'#185FA5'}}><i className={'ti '+(ok?'ti-check':'ti-copy')}/> {ok?'Skopiowano ✓':(label||'Kopiuj numer')}</button>;};
 const drvSecInfo=(s,d)=>{
   const sx=(t,sub,st)=>({st,big:t,sub});
+  if(s.k==='bank'){const a=bankCompact(d.bank_account);return{st:a?'neutral':'miss',big:a?bankFmt(a):'BRAK',sub:[d.bank_name||''].filter(Boolean)};}
   if(s.k==='basic'){const nm=((d.first_name||'')+' '+(d.last_name||'')).trim();return{st:nm?'neutral':'miss',big:nm||'BRAK',sub:[d.pesel?'PESEL '+d.pesel:'',d.birth_date?'ur. '+d.birth_date:'',(d.phones||[]).join(', '),d.address||''].filter(Boolean)};}
   if(s.k==='contracts'){const cs=d.contracts||[],cur=cs.filter(c=>c.current),past=cs.length-cur.length;
     if(!cs.length)return{st:'miss',big:'BRAK',sub:['brak umów']};
@@ -3329,6 +3341,10 @@ const DrvSecForm=({driver,sec,isNew,initialFiles,setDrivers,onClose,onSaved})=>{
         {dl.map((m,i)=><FileCard key={i} url={m.data} name={m.name} meta={m.uploaded} onDelete={()=>setF('documents',dl.filter((_,j)=>j!==i))}/>)}
         {dl.length===0&&<div style={{fontSize:11,opacity:.6,marginTop:6}}>Brak plików.</div>}
       </div>;}
+    if(sec==='bank'){return<div style={C.g2}>
+        <div style={{gridColumn:'1 / -1'}}><label style={C.lbl}>Numer rachunku bankowego (NRB / IBAN)</label><input data-testid="drv-bank-input" style={{...C.inp,fontFamily:'monospace',letterSpacing:'.03em'}} placeholder="PL00 0000 0000 0000 0000 0000 0000" value={form.bank_account||''} onChange={e=>setF('bank_account',e.target.value)} onBlur={e=>{const v=e.target.value;if(v.trim())setF('bank_account',bankFmt(v));}}/></div>
+        {T('bank_name','Nazwa banku (opcjonalnie)')}
+      </div>;}
     if(sec==='other'){return<div style={C.g2}>
       <div><label style={C.lbl}>Stanowisko</label><select data-testid="drv-position" style={C.inp} value={form.position||'kierowca'} onChange={e=>{const v=e.target.value;setForm(p=>({...p,position:v,...(v==='spedytor'&&!p.dispatcher_token?{dispatcher_token:gid()+gid()}:{})}));}}><option value="kierowca">Kierowca</option><option value="spedytor">Spedytor</option></select></div>
       <div><label style={C.lbl}>Status</label><select style={C.inp} value={form.status||'aktywny'} onChange={e=>setF('status',e.target.value)}><option value="aktywny">Aktywny</option><option value="w_rekrutacji">W rekrutacji</option><option value="urlop">Urlop</option><option value="zwolnienie">Zwolnienie</option><option value="nieaktywny">Nieaktywny</option></select></div>
@@ -3372,8 +3388,9 @@ const DriverWindow=({id,drivers,setDrivers,onClose,onDelete})=>{
             {s.n&&<span style={{position:'absolute',top:8,left:10,fontSize:10,opacity:.5}}>{s.n}</span>}
             <i className={'ti '+s.icon} style={{fontSize:26,color:k?k.c:'#178A5E'}}/>
             <div style={{fontSize:12,opacity:.75,marginTop:4}}>{s.k==='ident'?(d.id_type==='paszport'?'Paszport':'Dowód osobisty'):s.l}</div>
-            <div style={{fontSize:18,fontWeight:700,marginTop:3,color:k?k.c:'#185FA5',wordBreak:'break-word'}}>{inf.big}</div>
+            <div style={{fontSize:s.k==='bank'&&d.bank_account?13:18,fontWeight:700,marginTop:3,color:k?k.c:'#185FA5',wordBreak:'break-word'}}>{inf.big}</div>
             {inf.sub.map((t,i)=><div key={i} style={{fontSize:11,opacity:.75,marginTop:2}}>{t}</div>)}
+            {s.k==='bank'&&d.bank_account&&<CopyBtn text={bankCompact(d.bank_account)} testid="bank-copy"/>}
             <div style={{fontSize:10,opacity:.5,marginTop:8}}><i className="ti ti-edit"/> kliknij, aby edytować{(s.file||s.k==='imi')?' lub upuść plik':''}</div>
           </div>;})}
       </div>
@@ -3434,7 +3451,7 @@ const daLogList=async id=>{const r=await fetch(`${SB_URL}/rest/v1/${DA_TABLE}?se
 const daFmt=iso=>{try{const d=new Date(iso);return d.toLocaleDateString('pl-PL')+' '+d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});}catch(e){return iso||'';}};
 // view = bez ograniczeń, logged = z rejestrem otwarć, locked = widać że jest, nie można wejść,
 // file = dane tak, plik tylko za zgodą, grant = całość tylko za zgodą, status = tylko status (bez stawki)
-const DA_RULES={basic:'view',license:'logged',ident:'logged',card:'view',cert:'view',imi:'view',contracts:'locked',labor:'locked',residence:'file',docs:'grant',other:'status'};
+const DA_RULES={basic:'view',bank:'view',license:'logged',ident:'logged',card:'view',cert:'view',imi:'view',contracts:'locked',labor:'locked',residence:'file',docs:'grant',other:'status'};
 const DrvSpedAdminBox=({raw,setDrivers})=>{
   const acc=raw.sped_access||{};
   const [log,setLog]=useState(null);const [err,setErr]=useState('');
@@ -3482,6 +3499,7 @@ const DrvSpedWindow=({driver,me,onClose,lead})=>{
   const R=(l,v)=>v?<div style={{display:'flex',gap:8,fontSize:13,padding:'3px 0'}}><span style={{opacity:.6,minWidth:150}}>{l}</span><span style={{fontWeight:500,wordBreak:'break-word'}}>{v}</span></div>:null;
   const F=(url,name,dl)=>url?<FileCard url={url} name={name} dl={!!dl}/>:<div style={{fontSize:11,opacity:.6,marginTop:6}}>Brak skanu.</div>;
   const view=k=>{
+    if(k==='bank')return<div>{R('Nr rachunku',d.bank_account?bankFmt(d.bank_account):'')}{R('Bank',d.bank_name)}{d.bank_account?<CopyBtn text={bankCompact(d.bank_account)} testid="bank-copy-view"/>:<div style={{fontSize:12,opacity:.6}}>Brak numeru rachunku.</div>}</div>;
     if(k==='basic')return<div>{R('Imię i nazwisko',nm)}{R('PESEL',d.pesel)}{R('Data urodzenia',d.birth_date)}{R('Kraj',d.country)}{R('Telefon',(d.phones||[]).filter(Boolean).join(', '))}{R('Adres',d.address)}</div>;
     if(k==='license')return<div>{R('Numer',d.license_number)}{R('Kraj wydania',d.license_country)}{R('Data wydania',d.license_issue)}{R('Ważne do',d.license_expiry)}{F(d.license_pdf,d.license_pdf_name,1)}</div>;
     if(k==='ident')return<div>{R('Rodzaj',d.id_type==='paszport'?'Paszport':'Dowód osobisty')}{R('Numer',d.id_number)}{R('Data wydania',d.id_issue)}{R('Ważne do',d.id_expiry)}{F(d.id_pdf,d.id_pdf_name,1)}</div>;
@@ -3513,8 +3531,9 @@ const DrvSpedWindow=({driver,me,onClose,lead})=>{
           return<div key={s.k} data-testid={'da-tile-'+s.k} data-locked={can?'0':'1'} onClick={()=>click(s)} title={can?undefined:'Brak dostępu'} style={{...C.card,marginBottom:0,textAlign:'center',padding:'16px 12px',cursor:can?'pointer':'not-allowed',opacity:can?1:.55}}>
             <i className={'ti '+s.icon} style={{fontSize:26,color:can?'#178A5E':'#888'}}/>
             <div style={{fontSize:12,opacity:.75,marginTop:4}}>{lbl(s)}</div>
-            <div style={{fontSize:ti.t&&ti.t.length>16?14:18,fontWeight:700,marginTop:3,color:can?'#185FA5':'#888',wordBreak:'break-word'}}>{ti.ic&&<i className={'ti '+ti.ic} style={{marginRight:5}}/>}{ti.t}</div>
+            <div style={{fontSize:s.k==='bank'&&d.bank_account?13:(ti.t&&ti.t.length>16?14:18),fontWeight:700,marginTop:3,color:can?'#185FA5':'#888',wordBreak:'break-word'}}>{ti.ic&&<i className={'ti '+ti.ic} style={{marginRight:5}}/>}{ti.t}</div>
             {(ti.subs||[]).map((t,i)=><div key={i} style={{fontSize:11,opacity:.75,marginTop:i?2:3}}>{ti.note&&i===ti.subs.length-1&&<i className="ti ti-eye-check" style={{marginRight:3}}/>}{t}</div>)}
+            {s.k==='bank'&&d.bank_account&&<CopyBtn text={bankCompact(d.bank_account)} testid="bank-copy"/>}
           </div>;})}
       </div>}
       <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}><button type="button" style={C.btnP} onClick={onClose}>Zamknij</button></div>
@@ -4251,8 +4270,8 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
           {ckTrip.equipItems.map(it=>{const b=ckNorm((ckTrip.checkBefore||{})[it.id]),a=ckNorm((ckTrip.checkAfter||{})[it.id]);
             const chip=(st,tag,col)=><div style={{textAlign:'center'}}><div style={{fontSize:9,color:col,fontWeight:600,marginBottom:2}}>{tag}</div><div data-testid="ck-chip" style={{minWidth:50,height:30,borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:700,padding:'0 6px',background:st==='jest'?'#3B6D11':st==='brak'?'#A32D2D':'#fff',color:st?'#fff':'#bbb',border:'2px solid '+(st==='jest'?'#3B6D11':st==='brak'?'#A32D2D':'#ddd')}}>{st==='jest'?'JEST':st==='brak'?'BRAK':'—'}</div></div>;
             const notes=[b.qty&&'PRZED ilość: '+b.qty,b.notes&&'PRZED: '+b.notes,a.qty&&'PO ilość: '+a.qty,a.notes&&'PO: '+a.notes].filter(Boolean).join(' · ');
-            return<div key={it.id} data-testid="ck-row" style={{background:'#F2F4F7',color:'#1a2230',borderRadius:10,padding:'8px 12px',display:'flex',alignItems:'center',gap:10}}>
-              <div style={{flex:1,fontSize:13,fontWeight:500}}>{it.label}{notes&&<div style={{fontSize:10,color:'#5b6573',fontWeight:400,marginTop:2}}>{notes}</div>}</div>
+            return<div key={it.id} data-testid="ck-row" style={{background:'rgba(128,128,128,.16)',color:'var(--tx,#fff)',borderRadius:10,padding:'8px 12px',display:'flex',alignItems:'center',gap:10}}>
+              <div style={{flex:1,fontSize:13,fontWeight:500}}>{it.label}{notes&&<div style={{fontSize:10,opacity:.75,fontWeight:400,marginTop:2}}>{notes}</div>}</div>
               <div style={{display:'flex',gap:8}}>{chip(b.status,'PRZED','#185FA5')}{chip(a.status,'PO','#3B6D11')}</div>
             </div>;})}
         </div>}
@@ -15313,7 +15332,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r267</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r269</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15464,7 +15483,7 @@ const MechanicPortal=({token})=>{
       const settings=settingsArr[0]||{};
       if(!settings.mechanic_token||settings.mechanic_token!==token||settings.mechanic_enabled===false){
         setError('Link jest nieprawidłowy lub został wyłączony. Poproś o nowy link.');
-      }else setData({vehicles,repairs:(repairs||[]).map(mechStripRepair),trips,drivers,settings,insurance,fuelRecs});
+      }else setData({vehicles,repairs:(repairs||[]).map(mechStripRepair),trips,drivers:(drivers||[]).map(x=>{if(!x||typeof x!=='object')return x;const o={...x};delete o.bank_account;delete o.bank_name;return o;}),settings,insurance,fuelRecs});
     }catch(e){setError('Błąd wczytywania danych: '+e.message);}
     setLoading(false);
   };
