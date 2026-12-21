@@ -27,3 +27,5 @@ Bramka checklisty (r260): mechanik tworzący wyjazd lub zmieniający checklistę
 Faktury napraw (r262): `invoice_files:[{id,url,name,type:'pdf'|'image',pages[],pageCount}]` (stary `invoice_img` zostaje jako 1. strona/miniatura dla zgodności). PDF: oryginał w Storage `repairs/` (do pobrania) + strony podglądu JPEG ~1700 px (maks. 15). Spedytor widzi/pobiera faktury tylko własnych napraw (jak dotąd).
 
 Mechanik (portal `?mechanic=`) NIGDY nie widzi kosztów ani faktur napraw (r264): pola z `MECH_HIDDEN_REPAIR_FIELDS` są usuwane z danych zaraz po pobraniu (`mechStripRepair`); zapis edycji przez mechanika scala z aktualnym rekordem z bazy, więc koszty/faktury nie giną. Każda nowa funkcja portalu mechanika musi to respektować.
+
+Przebieg na kaflu pojazdu (r246/r265): źródła = tankowania kierowcy / rekordy paliwowe / `mileage_end` z końca wyjazdu; admin może wpisać ręcznie (`manual_odo{km,date,n}`, ołówek przy przebiegu; spedytor nie edytuje). Wpis ręczny obowiązuje, dopóki liczba wpisów przebiegu auta (`n`) się nie zmieni — nowy wpis kierowcy/zakończenie wyjazdu go zastępuje.

@@ -3989,11 +3989,12 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
   const [tripEdit,setTripEdit]=useState(null); // {id,reg,driver,start,end}
   // Najnowszy znany przebieg auta: z tankowań kierowców (wyjazdy) i z rekordów paliwowych (DKV/autoryzacje)
   const fuelOdo=useMemo(()=>{
-    const best={};
+    const best={};const cnt={};
     // porównujemy wszystkie źródła i bierzemy najświeższe (data); przy tej samej dacie — wyższy przebieg
     const add=(reg,date,mil,src)=>{
       const k=gpsNorm(reg);const km=parseInt(String(mil==null?'':mil).replace(/[^\d]/g,''));const d=String(date||'').slice(0,10);
       if(!k||!(km>0)||!d)return;
+      cnt[k]=(cnt[k]||0)+1;
       const b=best[k];if(!b||d>b.date||(d===b.date&&km>b.km))best[k]={km,date:d,src};
     };
     (vTripsAll||[]).forEach(t=>{if(t.deleted)return;
@@ -4001,6 +4002,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
       add(t.vehicle_reg,t.mileage_end_at||t.end_date||t.start_date,t.mileage_end,'trip_end');   // przebieg końcowy z zakończenia wyjazdu (mechanik)
     });
     (vFuelRecs||[]).forEach(r=>{if(!r.deleted)add(r.vehicle_reg,r.date,r.mileage,'fuel');});
+    Object.defineProperty(best,'__cnt',{value:cnt,enumerable:false});
     return best;
   },[vTripsAll,vFuelRecs]);
   // GPS (jeśli kiedyś poda licznik) ma pierwszeństwo, w przeciwnym razie ostatnie tankowanie
@@ -4025,12 +4027,15 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
     return{k:'stop',icon:'ti-parking',color:'blue',text:'Postój, stacyjka wyłączona'+iv,loc:r.geolocation};
   };
   // przebieg na kaflu: tylko tankowania wpisane przez kierowcę lub przebieg końcowy z zakończenia wyjazdu (najświeższy)
-  const vehOdo=reg=>{const f=fuelOdo[gpsNorm(reg)];return f?{km:f.km,src:f.src||'fuel',date:f.date}:null;};
+  // ręczny wpis (admin) obowiązuje, dopóki nie przybędzie nowy wpis przebiegu (tankowanie / koniec wyjazdu); wtedy przejmują dane
+  const vehOdo=reg=>{const k=gpsNorm(reg);const f=fuelOdo[k];const v=(vehicles||[]).find(x=>gpsNorm(x.registration)===k);const m=v&&v.manual_odo;
+    if(m&&m.km>0&&(m.n==null||m.n===((fuelOdo.__cnt||{})[k]||0)))return{km:m.km,src:'manual',date:m.date};
+    return f?{km:f.km,src:f.src||'fuel',date:f.date}:null;};
   const odoSrcLabel=od=>({fuel:'z tankowania ',trip_end:'z końca wyjazdu ',trip_start:'ze startu wyjazdu ',repair:'z naprawy '})[od.src]+(od.date||'');
   const [odoEdit,setOdoEdit]=useState(null);
   const saveOdo=()=>{const km=parseInt(String(odoEdit.val).replace(/[^\d]/g,''));if(!(km>0))return;
-    setVehicles(p=>p.map(v=>v.id===odoEdit.id?{...v,manual_odo:{km,date:today()}}:v));setOdoEdit(null);};
-  const odoBtn=v=>true?null:<button data-testid="odo-edit" title="Ustaw stan licznika ręcznie" style={{...C.btn,padding:'1px 5px',fontSize:11,marginLeft:6,verticalAlign:'middle'}} onClick={e=>{e.stopPropagation();const o=vehOdo(v.registration);setOdoEdit({id:v.id,reg:v.registration,val:o&&o.km?String(o.km):''});}}><i className="ti ti-pencil"/></button>;
+    setVehicles(p=>p.map(v=>v.id===odoEdit.id?{...v,manual_odo:{km,date:today(),n:((fuelOdo.__cnt||{})[gpsNorm(odoEdit.reg)]||0)}}:v));setOdoEdit(null);};
+  const odoBtn=v=>limited?null:<button data-testid="odo-edit" title="Ustaw stan licznika ręcznie" style={{...C.btn,padding:'1px 5px',fontSize:11,marginLeft:6,verticalAlign:'middle'}} onClick={e=>{e.stopPropagation();const o=vehOdo(v.registration);setOdoEdit({id:v.id,reg:v.registration,val:o&&o.km?String(o.km):''});}}><i className="ti ti-pencil"/></button>;
   const [selId,setSelId]=useState(null);
   const [ckTrip,setCkTrip]=useState(null);
   const [insurance,setInsurance]=db.insurance;
@@ -4446,7 +4451,7 @@ const Vehicles=({db,onGoToRepairs,onOpenChat,onGoToGps,limited,meName})=>{
     {odoEdit&&<Modal title={'Stan licznika — '+odoEdit.reg} onClose={()=>setOdoEdit(null)}>
       <label style={C.lbl}>Aktualny stan licznika (km)</label>
       <input data-testid="odo-input" autoFocus style={C.inp} type="number" value={odoEdit.val} onChange={e=>setOdoEdit(p=>({...p,val:e.target.value}))} onKeyDown={e=>{if(e.key==='Enter')saveOdo();}}/>
-      <div style={{fontSize:10,opacity:.6,marginTop:6}}>Wpis jest zapisany z dzisiejszą datą. Nowsze tankowanie z większym przebiegiem go zastąpi; dane GPS (jeśli podają licznik) mają pierwszeństwo.</div>
+      <div style={{fontSize:10,opacity:.6,marginTop:6}}>Ten przebieg będzie widoczny na kaflu, dopóki kierowca nie doda nowego tankowania albo przebiegu końcowego przy zakończeniu wyjazdu — wtedy przejmie nowszy wpis.</div>
       <div style={{marginTop:12,display:'flex',gap:8,justifyContent:'flex-end'}}><button style={C.btn} onClick={()=>setOdoEdit(null)}>Anuluj</button><button data-testid="odo-save" style={C.btnP} onClick={saveOdo}><i className="ti ti-device-floppy"/> Zapisz</button></div>
     </Modal>}
     {insModal&&<Modal title="Dodaj / edytuj ubezpieczenie" onClose={()=>setInsModal(null)} wide>
@@ -15281,7 +15286,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r264</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r265</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
