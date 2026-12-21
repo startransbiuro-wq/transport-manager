@@ -25,3 +25,5 @@ Kursy kierowców (r257, WBUDOWANE W CZAT — komunikator `StarMessenger`, bez no
 Bramka checklisty (r260): mechanik tworzący wyjazd lub zmieniający checklistę PRZED ustawia na wyjeździe `ck_mech_at`; kierowca musi ją potwierdzić (`ck_driver_ok.for===ck_mech_at`, po odpowiedziach przy wszystkich pozycjach) — do tego czasu zablokowane kafle Tankowanie/Finanse i przyciski kursu w czacie (`cfg.locked`). Kolejna zmiana przez mechanika wymaga ponownego potwierdzenia.
 
 Faktury napraw (r262): `invoice_files:[{id,url,name,type:'pdf'|'image',pages[],pageCount}]` (stary `invoice_img` zostaje jako 1. strona/miniatura dla zgodności). PDF: oryginał w Storage `repairs/` (do pobrania) + strony podglądu JPEG ~1700 px (maks. 15). Spedytor widzi/pobiera faktury tylko własnych napraw (jak dotąd).
+
+Mechanik (portal `?mechanic=`) NIGDY nie widzi kosztów ani faktur napraw (r264): pola z `MECH_HIDDEN_REPAIR_FIELDS` są usuwane z danych zaraz po pobraniu (`mechStripRepair`); zapis edycji przez mechanika scala z aktualnym rekordem z bazy, więc koszty/faktury nie giną. Każda nowa funkcja portalu mechanika musi to respektować.

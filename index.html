@@ -15281,7 +15281,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r263</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-21-r264</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15399,6 +15399,9 @@ class ErrorBoundary extends React.Component{
 // ===== PORTAL MECHANIKA (link ?mechanic=TOKEN, widok mobilny) =====
 // Mechanik widzi kafle aut -> naprawy auta -> wyjazdy. Może tworzyć wyjazd i uzupełniać TYLKO:
 // datę pobrania, przebieg/paliwo na starcie, datę oddania, przebieg/paliwo na końcu + checklisty (przed/po).
+// Mechanik NIE widzi kosztów ani faktur napraw — te pola są usuwane od razu po pobraniu (nie trafiają nawet do pamięci portalu)
+const MECH_HIDDEN_REPAIR_FIELDS=['cost','cost_net','cost_gross','vat','vat_rate','vat_amount','invoice_img','invoice_name','invoice_file_type','invoice_files'];
+const mechStripRepair=r=>{if(!r||typeof r!=='object')return r;const o={...r};MECH_HIDDEN_REPAIR_FIELDS.forEach(k=>{delete o[k];});return o;};
 const MechanicPortal=({token})=>{
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -15429,7 +15432,7 @@ const MechanicPortal=({token})=>{
       const settings=settingsArr[0]||{};
       if(!settings.mechanic_token||settings.mechanic_token!==token||settings.mechanic_enabled===false){
         setError('Link jest nieprawidłowy lub został wyłączony. Poproś o nowy link.');
-      }else setData({vehicles,repairs,trips,drivers,settings,insurance,fuelRecs});
+      }else setData({vehicles,repairs:(repairs||[]).map(mechStripRepair),trips,drivers,settings,insurance,fuelRecs});
     }catch(e){setError('Błąd wczytywania danych: '+e.message);}
     setLoading(false);
   };
@@ -15521,7 +15524,7 @@ const MechanicPortal=({token})=>{
       setData(p=>({...p,repairs:[...added,...p.repairs]}));
       setNewRepair(null);flash(added.length>1?`Dodano ${added.length} naprawy ✓`:'Naprawa dodana ✓');
     }catch(e){alert('Nie udało się dodać wszystkich napraw: '+e.message+'\nSprawdź historię napraw — część mogła się zapisać.');
-      try{const fresh=await sbFetch('repairs');if(fresh)setData(p=>({...p,repairs:fresh}));}catch(_){}
+      try{const fresh=await sbFetch('repairs');if(fresh)setData(p=>({...p,repairs:fresh.map(mechStripRepair)}));}catch(_){}
     }
     setSaving(false);
   };
@@ -15540,7 +15543,7 @@ const MechanicPortal=({token})=>{
       const updated={...latest,date:e.date||latest.date,repair_type:e.repair_type,status:e.status||'zaplanowana',
         workshop:e.workshop||'',mileage:e.mileage||'',description:e.description||'',mechanic_edited:true,mechanic_edited_at:today()};
       await sbUpsert('repairs',updated);
-      setData(p=>({...p,repairs:p.repairs.map(x=>(x.id===updated.id)?updated:x)}));
+      setData(p=>({...p,repairs:p.repairs.map(x=>(x.id===updated.id)?mechStripRepair(updated):x)}));
       setEditRepair(null);flash('Zapisano ✓');
     }catch(err){alert('Nie udało się zapisać: '+err.message);}
     setSaving(false);
