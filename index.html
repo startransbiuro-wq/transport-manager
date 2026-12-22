@@ -6004,7 +6004,7 @@ const OvpSign=({neg,onChange,testid,compact})=><div data-testid={testid} role="g
 const PDF_MANUAL=[
   ['kilometers','Przebieg','km'],['rate_hotel','Hotel','cur'],['rate_highway','Autostrady','cur'],['rate_parking','Parking','cur'],['rate_fuel_add','Dodatek do paliwa','cur'],['rate_other','Inne','cur'],['overpay','Nadpłata','ovp'],
 ];
-const OrderPdfPanel=({db,drop,onSaved})=>{
+const OrderPdfPanel=({db,drop,onSaved,sped})=>{
   const [orders,setOrders]=db.orders;const [ovp,setOvp]=db.overpayments;
   const [contractors]=db.contractors;const [vehicles]=db.vehicles;const [drivers]=db.drivers;const [trips]=db.trips;
   const [rows,setRows]=useState([]);const [busy,setBusy]=useState('');const [info,setInfo]=useState(null);
@@ -6045,7 +6045,7 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
       let url=null;try{url=await sbUploadBase64(it.__pdfData,it.__pdfName||'zlecenie.pdf','orders/pdf');}catch(e){}
       it.order_pdf_page1=url||it.__pdfData;it.order_pdf_name=it.__pdfName;it.order_pdf_pages=it.__pdfPages;
       delete it.__pdfData;delete it.__pdfName;delete it.__pdfPages;
-      it.id=gid();it.created_at=today();if(!it.number)it.number=it.order_number;
+      it.id=gid();it.created_at=today();if(!it.number)it.number=it.order_number;if(sped)it.added_by_sped=sped;
       const ov=Math.round(ovpNum(it.overpay)*100)/100;
       if(ov)it.overpay=String(ov);else delete it.overpay;
       Object.keys(it).forEach(k=>{if(it[k]==='')delete it[k];});
@@ -6185,7 +6185,7 @@ const Orders=props=>{
     <div style={{display:'flex',gap:6,marginBottom:12,flexWrap:'wrap'}}>
       {tabs.map(([id,l,ic])=><button key={id} data-testid={'ord-tab-'+id} style={{...C.btn,...(tab===id?{background:'#185FA5',color:'#fff'}:{})}} onClick={()=>setTab(id)}><i className={'ti '+ic}/> {l}</button>)}
     </div>
-    {tab==='list'&&(props.limited?<OrdersListLimited db={props.db}/>:<OrdersList {...props}/>)}
+    {tab==='list'&&(props.limited?<OrdersListLimited db={props.db} meName={props.meName}/>:<OrdersList {...props}/>)}
     {tab==='pdf'&&!props.limited&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Dodaj zlecenia z PDF</h1><OrderPdfPanel db={props.db}/></div>}
     {tab==='ovp'&&<div><h1 style={{fontSize:18,fontWeight:500,margin:'0 0 10px'}}>Nadpłaty — stan i historia</h1><OverpayPanel db={props.db} readOnly={!!props.limited}/></div>}
   </div>);
@@ -6225,10 +6225,23 @@ const OrdersMobileList=({rows,head,detail,testid})=>{
     {rows.length===0&&<div style={{textAlign:'center',padding:20,opacity:.6,fontSize:12}}>Brak zleceń dla wybranych filtrów.</div>}
   </div>;
 };
+const SP_LABELS={order_number:'Nr zlecenia',load_date:'Data załadunku',unload_date:'Data rozładunku',load_address:'Adres załadunku',unload_address:'Adres rozładunku',vehicle_reg:'Pojazd',driver_name:'Kierowca',rate:'Fracht',currency:'Waluta',route_url:'Link do trasy',manual_notes:'Uwagi',kilometers:'Przebieg (km)',rate_hotel:'Hotel',rate_highway:'Autostrady',rate_parking:'Parking',rate_fuel_add:'Dodatek do paliwa',rate_other:'Inne'};
+const spFmt=iso=>{try{return new Date(iso).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'});}catch(e){return String(iso||'');}};
+// tylko widok admina: kropka przy zleceniu edytowanym przez spedytora
+const SpedDot=({o})=>(o&&o.sped_edits&&o.sped_edits.length)?<span data-testid="sped-dot" title={'Edytowane przez spedytora ('+o.sped_edits.length+'×) — szczegóły w edycji zlecenia'} style={{display:'inline-block',width:8,height:8,minWidth:8,borderRadius:'50%',background:'#EF9F27',marginLeft:6,verticalAlign:'middle',boxShadow:'0 0 0 2px rgba(239,159,39,.25)'}}/>:null;
+const SpedHist=({o})=>{const ed=(o&&o.sped_edits)||[];if(!ed.length&&!o.added_by_sped)return null;
+  return<div data-testid="sped-hist" style={{border:'1px solid rgba(239,159,39,.5)',background:'rgba(239,159,39,.08)',borderRadius:10,padding:'8px 10px',margin:'8px 0',fontSize:11.5}}>
+    <div style={{fontWeight:700,marginBottom:4,display:'flex',alignItems:'center',gap:6}}><i className="ti ti-history"/> Zmiany wprowadzone przez spedytora</div>
+    {o.added_by_sped&&<div style={{opacity:.8,marginBottom:4}}>Zlecenie dodane przez: <b>{o.added_by_sped}</b></div>}
+    {ed.slice().reverse().map((e,i)=><div key={i} style={{padding:'4px 0',borderTop:i?'1px dashed rgba(128,128,128,.3)':'none'}}>
+      <div style={{opacity:.75}}>{spFmt(e.at)} · {e.by||'spedytor'}</div>
+      {(e.ch||[]).map((c,j)=><div key={j}><b>{SP_LABELS[c.k]||c.k}:</b> <span style={{opacity:.7,textDecoration:'line-through'}}>{c.from===''||c.from==null?'(puste)':String(c.from)}</span> → <b>{c.to===''||c.to==null?'(puste)':String(c.to)}</b></div>)}
+    </div>)}
+  </div>;};
 const ordFresh=o=>String(o.created_at||o.load_date||o.unload_date||'');
 const sortFreshFirst=list=>list.map((o,i)=>[o,i]).sort((a,b)=>ordFresh(b[0]).localeCompare(ordFresh(a[0]))||String(b[0].load_date||'').localeCompare(String(a[0].load_date||''))||b[1]-a[1]).map(x=>x[0]);
 const routeHref=u=>{u=String(u||'').trim();if(!u)return'';return /^https?:\/\//i.test(u)?u:'https://'+u;};
-const OrdersListLimited=({db})=>{
+const OrdersListLimited=({db,meName})=>{
   const isMob=useIsMobile();
   const [orders,setOrders]=db.orders;const [contractors]=db.contractors;const [invoices]=db.invoices;
   const [ovpAll]=db.overpayments;const [vehiclesL]=db.vehicles;const [tripsL]=db.trips;
@@ -6236,21 +6249,27 @@ const OrdersListLimited=({db})=>{
   // edycja/usuwanie zlecenia przez spedytora — zablokowane, gdy do zlecenia wystawiono fakturę
   const lockMsg=o=>invForOrder(o,invoices||[])?'Do zlecenia wystawiono fakturę — edycja i usuwanie są zablokowane.':'';
   const hasOvp=o=>ovpNum(o.overpay)!==0||(Array.isArray(ovpAll)?ovpAll:[]).some(e=>e.order_id===o.id);
-  const delOrder=o=>{const m=lockMsg(o);if(m){alert(m);return;}
+  const me=meName||'Spedytor';
+  const canEd=o=>!!o.added_by_sped&&o.added_by_sped===me; // spedytor: tylko własne zlecenia
+  const delOrder=o=>{if(!canEd(o))return;const m=lockMsg(o);if(m){alert(m);return;}
     if(hasOvp(o)){alert('To zlecenie ma nadpłaty — usunąć je może tylko administrator.');return;}
     if(!confirm('Usunąć zlecenie '+(o.order_number||'')+'?'))return;
-    setOrders(p=>p.filter(x=>x.id!==o.id));};
+    setOrders(p=>p.map(x=>x.id===o.id?{...x,deleted_by_sped:{at:new Date().toISOString(),by:me}}:x));};
   const EDIT_KEYS=['order_number','load_date','unload_date','load_address','unload_address','vehicle_reg','driver_name','rate','currency','route_url','manual_notes','kilometers','rate_hotel','rate_highway','rate_parking','rate_fuel_add','rate_other'];
-  const startEdit=o=>{const m=lockMsg(o);if(m){alert(m);return;}const e={id:o.id};EDIT_KEYS.forEach(k=>{e[k]=o[k]==null?'':o[k];});e.currency=e.currency||'EUR';setEditO(e);};
+  const startEdit=o=>{if(!canEd(o))return;const m=lockMsg(o);if(m){alert(m);return;}const e={id:o.id};EDIT_KEYS.forEach(k=>{e[k]=o[k]==null?'':o[k];});e.currency=e.currency||'EUR';setEditO(e);};
   const saveEdit=()=>{const cur=orders.find(x=>x.id===editO.id);if(!cur){setEditO(null);return;}
     const m=lockMsg(cur);if(m){alert(m);setEditO(null);return;}
     if(!String(editO.order_number||'').trim()){alert('Podaj numer zlecenia.');return;}
-    setOrders(p=>p.map(x=>{if(x.id!==editO.id)return x;const n={...x};EDIT_KEYS.forEach(k=>{const v=typeof editO[k]==='string'?editO[k].trim():editO[k];if(v===''||v==null){if(['route_url','manual_notes','kilometers','rate_hotel','rate_highway','rate_parking','rate_fuel_add','rate_other','driver_name'].includes(k))delete n[k];else n[k]=v;}else n[k]=v;});return n;}));
+    const OPT=['route_url','manual_notes','kilometers','rate_hotel','rate_highway','rate_parking','rate_fuel_add','rate_other','driver_name'];
+    const ch=[];const upd={};
+    EDIT_KEYS.forEach(k=>{let v=typeof editO[k]==='string'?editO[k].trim():editO[k];if(v==null)v='';const before=cur[k]==null?'':cur[k];if(String(before)!==String(v)){ch.push({k,from:before,to:v});}upd[k]=v;});
+    if(!ch.length){setEditO(null);return;}
+    setOrders(p=>p.map(x=>{if(x.id!==editO.id)return x;const n={...x};EDIT_KEYS.forEach(k=>{const v=upd[k];if(v===''&&OPT.includes(k))delete n[k];else n[k]=v;});n.sped_edits=[...(x.sped_edits||[]),{at:new Date().toISOString(),by:me,ch}];return n;}));
     setEditO(null);};
   const eSet=(k,v)=>setEditO(p=>({...p,[k]:v}));
   const eVeh=vr=>setEditO(p=>{const n={...p,vehicle_reg:vr};const ref=p.load_date||today();const t=(tripsL||[]).find(t=>t.vehicle_reg===vr&&t.start_date&&t.start_date<=ref&&(!t.end_date||t.end_date>=ref));if(t&&t.driver_name)n.driver_name=t.driver_name;return n;});
   const eFld=(k,label,type,full,extra)=><div style={full?{gridColumn:'1 / -1'}:null}><label style={C.lbl}>{label}</label><input data-testid={'oe-'+k} style={C.inp} type={type||'text'} step={type==='number'?'0.01':undefined} value={editO[k]==null?'':editO[k]} onChange={e=>eSet(k,e.target.value)} {...(extra||{})}/></div>;
-  const OrderActions=({o})=>{const m=lockMsg(o);
+  const OrderActions=({o})=>{if(!canEd(o))return null;const m=lockMsg(o);
     return<div data-testid="ol-actions" style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginTop:8}}>
       {m?<span data-testid="ol-locked" style={{fontSize:11,opacity:.7,display:'inline-flex',alignItems:'center',gap:5}}><i className="ti ti-lock"/> Wystawiono fakturę — edycja i usuwanie niedostępne</span>
       :<><button type="button" data-testid="ol-edit" style={C.btn} onClick={e=>{e.stopPropagation();startEdit(o);}}><i className="ti ti-edit"/> Edytuj</button>
@@ -6292,7 +6311,7 @@ const OrdersListLimited=({db})=>{
       <h1 style={{fontSize:18,fontWeight:500,margin:0}}>Lista zleceń</h1>
       <button type="button" data-testid="ol-add" style={{...C.btnP,fontSize:15,padding:'11px 22px',borderRadius:12,fontWeight:600,gap:8}} onClick={()=>setAdding(true)}><i className="ti ti-plus" style={{fontSize:18}}/> Dodaj zlecenie</button>
     </div>
-    {adding&&<Modal title="Dodaj zlecenie" onClose={()=>setAdding(false)} full><div data-testid="ol-add-panel"><OrderPdfPanel db={db} drop onSaved={()=>setAdding(false)}/></div></Modal>}
+    {adding&&<Modal title="Dodaj zlecenie" onClose={()=>setAdding(false)} full><div data-testid="ol-add-panel"><OrderPdfPanel db={db} drop sped={me} onSaved={()=>setAdding(false)}/></div></Modal>}
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
       <div style={{display:'inline-flex',alignItems:'center',gap:4,opacity:q.trim()?.45:1}} title={q.trim()?'Przy wyszukiwaniu przeszukiwane są wszystkie miesiące':''}>
         <button type="button" data-testid="ol-prev" style={{...C.btn,padding:'5px 9px'}} onClick={()=>setMonth(m=>shiftMonth(m,-1))} title="Poprzedni miesiąc"><i className="ti ti-chevron-left"/></button>
@@ -6385,6 +6404,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
   const [orders,setOrders]=db.orders;const [,setOvp]=db.overpayments;
   const [drivers]=db.drivers;const [vehicles]=db.vehicles;const [contractors]=db.contractors;const [trips]=db.trips;const [settings]=db.settings;const [invoices]=db.invoices;
   const [selected,setSelected]=useState(new Set());
+  const [delOpen,setDelOpen]=useState(false);
   const [modal,setModal]=useState(false);const [pdfPreview,setPdfPreview]=useState(null);const [pdfLoading,setPdfLoading]=useState(false);
   const [repCols,setRepCols]=useStore('tm_report_cols_orders',ORDER_REPORT_COLS.map(c=>c.key));
   const [cmrPreview,setCmrPreview]=useState(null);
@@ -6554,7 +6574,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
       </div>;
     })()}
     {isMob&&<OrdersMobileList testid="ol-mlist" rows={filtered}
-      head={o=>{const li=invForOrder(o,invoices);return{title:o.order_number||o.number||'–',
+      head={o=>{const li=invForOrder(o,invoices);return{title:<>{o.order_number||o.number||'–'}<SpedDot o={o}/></>,
         sub:li?<><span style={{fontFamily:'monospace',color:'#7FCB8A'}}>{li.number}</span>{li.delivery_date&&<span style={{display:'inline-block',width:7,height:7,borderRadius:'50%',background:'#EF9F27'}}/>}<button type="button" title="Podgląd faktury" onClick={e=>{e.stopPropagation();onOpenInvoicePreview&&onOpenInvoicePreview(li.id);}} style={{...C.btn,padding:'0 6px',minHeight:22,fontSize:12,color:'#4C9AFF'}}><i className="ti ti-eye"/></button></>:null,
         right:o.rate?`${o.rate} ${o.currency||'EUR'}`:'–'};}}
       detail={o=>{
@@ -6575,6 +6595,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
           <MobRow l="km / stawka/km">{km?km+' km':'–'}{km>0?' · '+(netFreight/km).toFixed(3):''}</MobRow>
           <MobRow l="Koszty">Hotel {hotel?hotel.toFixed(2):'–'} · Autostrady {highway?highway.toFixed(2):'–'} · Parking {parking?parking.toFixed(2):'–'}</MobRow>
           <MobRow l="Zysk PLN"><span style={{fontWeight:600,color:profitPLN===null?'#aaa':profitPLN>=0?'#7FCB8A':'#FF9E96'}}>{profitPLN===null?'–':`${profitPLN>=0?'+':''}${profitPLN.toFixed(0)} zł`}</span></MobRow>
+          <SpedHist o={o}/>
           <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}}>
             {o.order_pdf_page1&&<button style={{...C.btn,color:'#4C9AFF'}} onClick={()=>setPdfPreview({img:o.order_pdf_page1,name:o.order_pdf_name,pages:o.order_pdf_pages})}><i className="ti ti-file-type-pdf"/> PDF</button>}
             <button style={{...C.btn,color:'#7FCB8A'}} onClick={()=>onCreateInvoice&&onCreateInvoice(o)}><i className="ti ti-receipt"/> {li?'Nowa faktura':'Wystaw fakturę'}</button>
@@ -6634,7 +6655,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         return(<tr key={o.id} style={{borderBottom:'0.5px solid rgba(0,0,0,0.06)',background:selected.has(o.id)?'rgba(24,95,165,0.05)':''}}>
           <td style={tdS}><input type="checkbox" checked={selected.has(o.id)} onChange={()=>setSelected(p=>{const n=new Set(p);n.has(o.id)?n.delete(o.id):n.add(o.id);return n;})} style={{cursor:'pointer',width:13,height:13}}/></td>
           <td style={{...tdS,overflow:'visible',whiteSpace:'normal'}}>
-            <div style={{fontWeight:600,fontSize:12,whiteSpace:'nowrap'}}>{o.order_number||o.number}</div>
+            <div style={{fontWeight:600,fontSize:12,whiteSpace:'nowrap'}}>{o.order_number||o.number}<SpedDot o={o}/></div>
             {linkedInv&&<button onClick={()=>onEditInvoice&&onEditInvoice(linkedInv.id)} style={{...bdg('green'),fontSize:9,marginTop:2,display:'inline-flex',alignItems:'center',gap:4,border:'none',cursor:'pointer',whiteSpace:'nowrap'}} title={linkedInv.delivery_date?`Doręczono: ${linkedInv.delivery_date}`:'Faktura jeszcze nie doręczona'}>
               ✓ Faktura {linkedInv.number}
               {linkedInv.delivery_date&&<span style={{display:'inline-block',width:7,height:7,minWidth:7,borderRadius:'50%',background:'#EF9F27',flexShrink:0}}/>}
@@ -6831,7 +6852,26 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         <img src={pdfPreview.img} style={{width:'100%',borderRadius:7}}/>
       </div>
     </div>}
+    {(()=>{const rawAll=Array.isArray(db.ordersRaw&&db.ordersRaw[0])?db.ordersRaw[0]:[];const dels=rawAll.filter(o=>o&&o.deleted_by_sped);
+      if(!dels.length)return null;
+      return<div style={{marginTop:14,display:'flex',justifyContent:'center'}}><button type="button" data-testid="ol-deleted-open" style={{...C.btn,opacity:.85}} onClick={()=>setDelOpen(true)}><i className="ti ti-trash-x"/> Zobacz usunięte przez spedytora zlecenia ({dels.length})</button></div>;})()}
+    {delOpen&&(()=>{const rawAll=Array.isArray(db.ordersRaw&&db.ordersRaw[0])?db.ordersRaw[0]:[];const dels=rawAll.filter(o=>o&&o.deleted_by_sped);const setRaw=db.ordersRaw[1];
+      return<Modal title="Usunięte przez spedytora" onClose={()=>setDelOpen(false)} wide>
+        <div style={{fontSize:11,opacity:.7,marginBottom:8}}>Te zlecenia zniknęły z list i raportów. Możesz je przywrócić albo usunąć na stałe. Spedytor nie widzi tego folderu.</div>
+        {dels.length===0&&<div style={{padding:14,textAlign:'center',opacity:.6}}>Brak usuniętych zleceń.</div>}
+        {dels.map(o=><div key={o.id} data-testid="ol-deleted-row" style={{border:'0.5px solid rgba(128,128,128,.35)',borderRadius:10,padding:'8px 10px',marginBottom:8}}>
+          <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+            <div><b>{o.order_number||o.number||'–'}</b> <span style={{opacity:.7,fontSize:12}}>{o.load_date||'–'} → {o.unload_date||'–'} · {o.vehicle_reg||'–'} · {o.rate?o.rate+' '+(o.currency||'EUR'):'–'}</span>
+              <div style={{fontSize:11,opacity:.75}}>Usunął(a): <b>{o.deleted_by_sped.by||'spedytor'}</b> · {spFmt(o.deleted_by_sped.at)}</div></div>
+            <div style={{display:'flex',gap:6}}>
+              <button type="button" data-testid="ol-restore" style={{...C.btn,color:'#3B6D11'}} onClick={()=>setRaw(p=>(Array.isArray(p)?p:[]).map(x=>{if(x.id!==o.id)return x;const n={...x};delete n.deleted_by_sped;return n;}))}><i className="ti ti-arrow-back-up"/> Przywróć</button>
+              <button type="button" data-testid="ol-purge" style={{...C.btn,color:'#E24B4A'}} onClick={()=>{if(!confirm('Usunąć zlecenie '+(o.order_number||'')+' na stałe? Tego nie da się cofnąć.'))return;setRaw(p=>(Array.isArray(p)?p:[]).filter(x=>x.id!==o.id));}}><i className="ti ti-trash"/> Usuń na stałe</button>
+            </div></div>
+          <SpedHist o={o}/>
+        </div>)}
+      </Modal>;})()}
     {modal&&<Modal title={form.id?'Edytuj zlecenie':'Nowe zlecenie'} onClose={()=>setModal(false)} wide>
+      {form.id&&<SpedHist o={form}/>}
       <div style={{marginBottom:10}}>
         <div style={C.secT}>Klient</div>
         {contractors.length>0&&<div style={{marginBottom:7}}><label style={C.lbl}>Wybierz z listy</label><select style={C.inp} value={form.client_nip||''} onChange={e=>{const c=contractors.find(x=>(x.nip||x.id)===e.target.value);if(c)setForm(p=>({...p,client_name:c.name,client_nip:c.nip||''}));else if(!e.target.value)setForm(p=>({...p,client_name:'',client_nip:''}));}} onKeyDown={handleEnterNext}><option value="">— lub wpisz ręcznie —</option>{contractors.sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(c=><option key={c.id} value={c.nip||c.id}>{c.name}{c.is_default?' ★':''}</option>)}</select></div>}
@@ -15576,9 +15616,13 @@ function App({linkUser}){
   const [invoiceEditTarget,setInvoiceEditTarget]=useState(null);
   const [invoicePrintIds,setInvoicePrintIds]=useState(null);
   const [repairFilter,setRepairFilter]=useState(null);
+  // zlecenia „usunięte” przez spedytora zostają w bazie z flagą deleted_by_sped — aplikacja widzi tylko pozostałe, admin ma osobny folder
+  const ordersRaw=useStore('tm_orders',[]);
+  const ordVis=useMemo(()=>(Array.isArray(ordersRaw[0])?ordersRaw[0]:[]).filter(o=>!(o&&o.deleted_by_sped)),[ordersRaw[0]]);
+  const setOrdVis=useCallback(upd=>ordersRaw[1](prev=>{const all=Array.isArray(prev)?prev:[];const hid=all.filter(o=>o&&o.deleted_by_sped);const vis=all.filter(o=>!(o&&o.deleted_by_sped));const next=typeof upd==='function'?upd(vis):upd;return[...(Array.isArray(next)?next:[]),...hid];}),[ordersRaw[1]]);
   const db={
     drivers:useStore('tm_drivers',[]),vehicles:useStore('tm_vehicles',[]),repairs:useStore('tm_repairs',[]),insurance:useStore('tm_insurance',[]),
-    orders:useStore('tm_orders',[]),invoices:useStore('tm_invoices',[]),trips:useStore('tm_trips',[]),fines:useStore('tm_fines',[]),costs:useStore('tm_costs',[]),
+    orders:[ordVis,setOrdVis],ordersRaw:ordersRaw,invoices:useStore('tm_invoices',[]),trips:useStore('tm_trips',[]),fines:useStore('tm_fines',[]),costs:useStore('tm_costs',[]),
     company:useStore('tm_company',{}),contractors:useStore('tm_contractors',[]),settings:useStore('tm_settings',{}),todos:useStore('tm_todos',[]),payroll:useStore('tm_payroll',[]),
     fuel_records:useStore('tm_fuel_records',[]),
     tacho_downloads:useStore('tm_tacho_downloads',[]),
@@ -15677,7 +15721,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r287</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r288</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
@@ -15753,7 +15797,7 @@ function App({linkUser}){
         {active==='regulations'&&<Regulations db={effectiveDb} me={profile.full_name||''} isAdmin={isAdmin}/>}
         {active==='repairs'&&<Repairs limited={spedLimited} onBack={()=>setActive('vehicles')} meName={profile.full_name||''} db={effectiveDb} initialFilter={repairFilter} onFilterApplied={()=>setRepairFilter(null)}/>}
         {active==='fuel'&&<Fuel db={effectiveDb}/>}
-        {active==='orders'&&<Orders limited={spedLimited} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
+        {active==='orders'&&<Orders limited={spedLimited} meName={profile.full_name||''} db={effectiveDb} onCreateInvoice={o=>{setPendingInvoice(o);setActive('invoices');}} onOpenInvoicePreview={id=>{setInvoicePreviewTarget(id);setActive('invoices');}} onEditInvoice={id=>{setInvoiceEditTarget(id);setActive('invoices');}} onPrintInvoices={ids=>{setInvoicePrintIds(ids);setActive('invoices');}}/>}
         {active==='invoices'&&<Invoices db={effectiveDb} pendingInvoice={pendingInvoice} onClearPending={()=>setPendingInvoice(null)} openPreviewId={invoicePreviewTarget} onPreviewOpened={()=>setInvoicePreviewTarget(null)} onInvoiceSavedFromOrder={()=>setActive('orders')} editId={invoiceEditTarget} onEditOpened={()=>setInvoiceEditTarget(null)} printInvoiceIds={invoicePrintIds} onPrintTriggered={()=>setInvoicePrintIds(null)}/>}
         {active==='finanse'&&<Finanse db={effectiveDb} who={profile.full_name||''}/>}
         {active==='sharedinv'&&<SharedInvoices db={effectiveDb} who={profile.full_name||''}/>}
