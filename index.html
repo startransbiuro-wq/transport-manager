@@ -6249,6 +6249,11 @@ const OrdersListLimited=({db})=>{
   const setDocs=(id,v)=>setOrders(p=>p.map(o=>o.id===id?{...o,docs_received:v}:o));
   const editRoute=o=>{const v=window.prompt('Link do trasy (wklej adres, np. z Google Maps). Puste pole usuwa link.',o.route_url||'');if(v===null)return;const t=v.trim();setOrders(p=>p.map(x=>{if(x.id!==o.id)return x;const n={...x};if(t)n.route_url=t;else delete n.route_url;return n;}));};
   const RouteCell=({o,compact})=>{const u=String(o.route_url||'').trim();const href=routeHref(u);
+    if(!compact)return<div data-testid="ol-route" style={{display:'inline-flex',gap:3,alignItems:'center',whiteSpace:'nowrap'}}>
+      {href?<><a data-testid="ol-route-open" href={href} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()} title={'Otwórz trasę: '+u} style={{...C.btn,textDecoration:'none',color:'#185FA5',padding:'3px 7px',display:'inline-flex',alignItems:'center'}}><i className="ti ti-route"/></a>
+        <button type="button" data-testid="ol-route-edit" title="Zmień link do trasy" style={{...C.btn,padding:'3px 5px',opacity:.6}} onClick={e=>{e.stopPropagation();editRoute(o);}}><i className="ti ti-pencil"/></button></>
+      :<button type="button" data-testid="ol-route-add" title="Dodaj link do trasy" style={{...C.btn,padding:'3px 7px',opacity:.55}} onClick={e=>{e.stopPropagation();editRoute(o);}}><i className="ti ti-route"/><i className="ti ti-plus" style={{fontSize:10,marginLeft:1}}/></button>}
+    </div>;
     return<div data-testid="ol-route" style={{display:'flex',flexDirection:'column',gap:3,alignItems:'flex-start',maxWidth:compact?'100%':180,minWidth:0}}>
       {href?<><div style={{display:'flex',gap:4,alignItems:'center'}}><a data-testid="ol-route-open" href={href} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()} title={u} style={{...C.btn,textDecoration:'none',color:'#185FA5',padding:'3px 9px',display:'inline-flex',gap:5,alignItems:'center',fontWeight:600}}><i className="ti ti-route"/> Otwórz trasę</a>
         <button type="button" data-testid="ol-route-edit" title="Zmień link do trasy" style={{...C.btn,padding:'3px 6px'}} onClick={e=>{e.stopPropagation();editRoute(o);}}><i className="ti ti-pencil"/></button></div>
@@ -15593,7 +15598,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r280</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r281</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
