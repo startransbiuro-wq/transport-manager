@@ -15554,7 +15554,7 @@ function App({linkUser}){
     }
   },[currentUser]);
 
-  const [sideHidden,setSideHidden]=useLS('side.hidden',false);
+  const [sideHidden,setSideHidden]=useLS('side.hidden2',true);
   // konto spedytora: ma Kadry i tylko moduły z presetu (+komunikator) → widok ograniczony, BEZ zysków
   const spedLimited=!!currentUser&&currentUser.profile&&currentUser.profile.role!=='admin'&&(currentUser.profile.modules||[]).includes('kadry')&&(currentUser.profile.modules||[]).every(m=>SPEDYTOR_MODULES.includes(m)||m==='komunikator');
   // spedytor: po wejściu w link / odświeżeniu zawsze startuje na Zleceniach (chyba że wrócił z „Odśwież dane z chmury”)
@@ -15598,7 +15598,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r281</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r282</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
