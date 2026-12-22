@@ -2499,9 +2499,9 @@ const Dashboard=({db})=>{
 
 
         const renderTable=(title,monthOrders,showVehicleCol)=>{
-          let tFreight=0,tHotel=0,tHighway=0,tParking=0,tExtras=0,tKm=0,tFuelEUR=0,tDriverCost=0,tProfitPLN=0;
+          let tRateBase=0,tFreight=0,tHotel=0,tHighway=0,tParking=0,tExtras=0,tKm=0,tFuelEUR=0,tDriverCost=0,tProfitPLN=0;
           const rows=monthOrders.map(o=>{
-            const freight=parseFloat(o.rate)||0;
+            const freight=parseFloat(o.rate)||0;const rateBase=freight-ovpNum(o.overpay);
             const hotel=parseFloat(o.rate_hotel)||0;
             const highway=parseFloat(o.rate_highway)||0;
             const parking=parseFloat(o.rate_parking)||0;
@@ -2516,11 +2516,11 @@ const Dashboard=({db})=>{
             const profitEUR=freight-highway-parking-extrasSum-fuelEUR;
             const profitPLN=er>0?profitEUR*er-driverCost:null;
 
-            tFreight+=freight;tHotel+=hotel;tHighway+=highway;tParking+=parking;tExtras+=extrasSum;tKm+=km;tFuelEUR+=fuelEUR;tDriverCost+=driverCost;
+            tFreight+=freight;tRateBase+=rateBase;tHotel+=hotel;tHighway+=highway;tParking+=parking;tExtras+=extrasSum;tKm+=km;tFuelEUR+=fuelEUR;tDriverCost+=driverCost;
             if(profitPLN!==null)tProfitPLN+=profitPLN;
 
             const sym=o.currency==='EUR'?'€':'zł';
-            return{o,freight,hotel,highway,parking,extrasSum,km,fuelEUR,driverCost,profitPLN,sym};
+            return{o,freight,rateBase,hotel,highway,parking,extrasSum,km,fuelEUR,driverCost,profitPLN,sym};
           });
 
           const tableId=`dash-orders-table-${title.replace(/[^a-zA-Z0-9]/g,'')}`;
@@ -2540,7 +2540,7 @@ const Dashboard=({db})=>{
         },
             km:({km})=><td style={C.td}>{km?`${km}km`:'–'}</td>,
             freight:({freight,sym})=><td style={C.td}>{freight?`${freight.toFixed(2)} ${sym}`:'–'}</td>,
-            rate_per_km:({freight,km,sym})=><td style={C.td}>{freight&&km?`${(freight/km).toFixed(4)} ${sym}/km`:'–'}</td>,
+            rate_per_km:({rateBase,km,sym})=><td style={C.td}>{rateBase&&km?`${(rateBase/km).toFixed(4)} ${sym}/km`:'–'}</td>,
             hotel:({hotel,sym})=><td style={C.td}>{hotel?`${hotel.toFixed(2)} ${sym}`:'–'}</td>,
             highway:({highway,sym})=><td style={C.td}>{highway?`${highway.toFixed(2)} ${sym}`:'–'}</td>,
             parking:({parking,sym})=><td style={C.td}>{parking?`${parking.toFixed(2)} ${sym}`:'–'}</td>,
@@ -2561,7 +2561,7 @@ const Dashboard=({db})=>{
             status:()=>{const first=!sumaPlaced;sumaPlaced=true;return<td style={{...C.td,fontWeight:600}}>{first?'SUMA':''}</td>;},
             km:()=><td style={{...C.td,fontWeight:600}}>{tKm} km</td>,
             freight:()=><td style={{...C.td,fontWeight:600}}>{tFreight.toFixed(2)}</td>,
-            rate_per_km:()=><td style={{...C.td,fontWeight:600}}>{tKm>0?`${(tFreight/tKm).toFixed(4)}/km`:'–'}</td>,
+            rate_per_km:()=><td style={{...C.td,fontWeight:600}}>{tKm>0?`${(tRateBase/tKm).toFixed(4)}/km`:'–'}</td>,
             hotel:()=><td style={{...C.td,fontWeight:600}}>{tHotel.toFixed(2)}</td>,
             highway:()=><td style={{...C.td,fontWeight:600}}>{tHighway.toFixed(2)}</td>,
             parking:()=><td style={{...C.td,fontWeight:600}}>{tParking.toFixed(2)}</td>,
@@ -6103,7 +6103,7 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
       </div>
       <div data-testid="pdf-manual" style={{marginTop:14,padding:'12px 14px',borderRadius:10,background:'rgba(24,95,165,0.10)',border:'2px solid #185FA5'}} onKeyDown={gridNav()}>
         <div style={{fontSize:13,fontWeight:700,color:'#185FA5',marginBottom:2,display:'flex',alignItems:'center',gap:6}}><i className="ti ti-pencil"/> Uzupełnij ręcznie</div>
-        <div style={{fontSize:11,color:'#666',marginBottom:10}}>Tych danych nie ma w PDF. Puste pola zostaną zapisane jako brak. Nadpłata: przełącznik Powiększ/Pomniejsz (nie wlicza się do średniej za km). Enter i strzałki lewo/prawo przechodzą między polami.</div>
+        <div style={{fontSize:11,color:'#666',marginBottom:10}}>Tych danych nie ma w PDF. Puste pola zostaną zapisane jako brak. Nadpłata: przełącznik Powiększ/Pomniejsz (stawka za km liczy się od frachtu pomniejszonego o nadpłatę, czyli od kwoty pierwotnej). Enter i strzałki lewo/prawo przechodzą między polami.</div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(8,minmax(0,1fr))',gap:10}}>
           {PDF_MANUAL.map(([k,label,kind])=>{
             const sy=kind==='km'?'km':(OVP_SYM[r.currency||'EUR']||r.currency);
@@ -6125,7 +6125,7 @@ const OrderPdfPanel=({db,drop,onSaved})=>{
     </div>)}
     {rows.length>0&&<div style={{display:'flex',gap:8,alignItems:'center'}}>
       <button data-testid="pdf-save" style={C.btnP} disabled={!!busy} onClick={saveAll}><i className="ti ti-check"/> Zapisz {rows.length} {rows.length===1?'zlecenie':'zlecenia'}</button>
-      <span style={{fontSize:11,color:'#888'}}>Nadpłata nie wlicza się do średniej stawki za km.</span>
+      <span style={{fontSize:11,color:'#888'}}>Stawka za km liczy się od frachtu minus nadpłata (kwota pierwotna zlecenia).</span>
     </div>}
   </div>);
 };
@@ -6566,7 +6566,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         const dr=parseFloat(mTrip?.daily_rate)||(parseFloat(drivers.find(d=>`${d.first_name} ${d.last_name}`===o.driver_name)?.daily_rate)||0);
         const days=(()=>{if(!o.load_date)return null;const end=o.unload_date?new Date(o.unload_date):null;if(!end)return 1;return Math.max(1,Math.round((end-new Date(o.load_date))/86400000));})();
         const driverCost=days&&dr?days*dr:0;const profitPLN=er>0?(freight-highway-parking-extrasSum-fuelEUR)*er-driverCost:null;
-        const netFreight=freight-highway-parking-hotel-(parseFloat(o.rate_other)||0)-(parseFloat(o.rate_fuel_add)||0)-extrasSum;
+        const netFreight=(freight-ovpNum(o.overpay))-highway-parking-hotel-(parseFloat(o.rate_other)||0)-(parseFloat(o.rate_fuel_add)||0)-extrasSum;
         const li=invForOrder(o,invoices);
         return<>
           <MobRow l="Załadunek"><div style={{fontWeight:500}}>{o.load_date||'–'}</div>{o.load_address?<AddrLinks compact text={o.load_address}/>:null}</MobRow>
@@ -6612,7 +6612,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         {[['Nr zlecenia',220],['Adres załadunku',100],['Adres rozładunku',100],['Daty',88],['Kierowca',110],['Pojazd',72],['km',54],['Stawka',90],['Hotel',70],['Autostrady',70],['Parking',70],['Stawka/km',80],['Zysk PLN',86],['PDF',30],['',80]].map(([h])=><th key={h} style={{...C.th,padding:'6px 8px',fontSize:11,whiteSpace:'nowrap'}}>{h}</th>)}
       </tr></thead>
       <tbody>{filtered.map(o=>{
-        const freight=parseFloat(o.rate)||0;
+        const freight=parseFloat(o.rate)||0;const rateBase=freight-ovpNum(o.overpay);
         const highway=parseFloat(o.rate_highway)||0;
         const parking=parseFloat(o.rate_parking)||0;
         const hotel=parseFloat(o.rate_hotel)||0;
@@ -6653,7 +6653,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
           <td style={{...tdS,textAlign:'right'}}>{o.rate_hotel?`${parseFloat(o.rate_hotel).toFixed(2)}`:'–'}</td>
           <td style={{...tdS,textAlign:'right'}}>{o.rate_highway?`${parseFloat(o.rate_highway).toFixed(2)}`:'–'}</td>
           <td style={{...tdS,textAlign:'right'}}>{o.rate_parking?`${parseFloat(o.rate_parking).toFixed(2)}`:'–'}</td>
-          <td style={{...tdS,textAlign:'right',fontWeight:500}}>{(()=>{const netFreight=freight-highway-parking-hotel-(parseFloat(o.rate_other)||0)-(parseFloat(o.rate_fuel_add)||0)-extrasSum;return km>0?`${(netFreight/km).toFixed(3)}`:'–';})()}</td>
+          <td style={{...tdS,textAlign:'right',fontWeight:500}}>{(()=>{const netFreight=(freight-ovpNum(o.overpay))-highway-parking-hotel-(parseFloat(o.rate_other)||0)-(parseFloat(o.rate_fuel_add)||0)-extrasSum;return km>0?`${(netFreight/km).toFixed(3)}`:'–';})()}</td>
           <td style={{...tdS,textAlign:'right',fontWeight:600,color:profitPLN===null?'#aaa':profitPLN>=0?'#3B6D11':'#A32D2D'}}>
             {profitPLN===null?'–':`${profitPLN>=0?'+':''}${profitPLN.toFixed(0)} zł`}
           </td>
@@ -6682,7 +6682,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         let totalFreight=0;let totalKm=0;
         let totalHotel=0;let totalHighway=0;let totalParking=0;let totalExtras=0;
         filtered.forEach(o=>{
-          const freight=parseFloat(o.rate)||0;
+          const freight=parseFloat(o.rate)||0;const rateBase=freight-ovpNum(o.overpay);
           const highway=parseFloat(o.rate_highway)||0;
           const parking=parseFloat(o.rate_parking)||0;
           const hotel=parseFloat(o.rate_hotel)||0;
@@ -6729,9 +6729,9 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
       const er=parseFloat(settings?.eur_rate)||0;
       const cons=parseFloat(settings?.avg_consumption)||0,fp=parseFloat(settings?.avg_fuel_price)||0;
 
-      let tFreight=0,tHotel=0,tHighway=0,tParking=0,tExtras=0,tKm=0,tFuelEUR=0,tDriverCost=0,tProfitPLN=0;
+      let tRateBase=0,tFreight=0,tHotel=0,tHighway=0,tParking=0,tExtras=0,tKm=0,tFuelEUR=0,tDriverCost=0,tProfitPLN=0;
       const rows=filtered.map(o=>{
-        const freight=parseFloat(o.rate)||0;
+        const freight=parseFloat(o.rate)||0;const rateBase=freight-ovpNum(o.overpay);
         const hotel=parseFloat(o.rate_hotel)||0;
         const highway=parseFloat(o.rate_highway)||0;
         const parking=parseFloat(o.rate_parking)||0;
@@ -6746,11 +6746,11 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         const profitEUR=freight-highway-parking-extrasSum-fuelEUR;
         const profitPLN=er>0?profitEUR*er-driverCost:null;
 
-        tFreight+=freight;tHotel+=hotel;tHighway+=highway;tParking+=parking;tExtras+=extrasSum;tKm+=km;tFuelEUR+=fuelEUR;tDriverCost+=driverCost;
+        tFreight+=freight;tRateBase+=rateBase;tHotel+=hotel;tHighway+=highway;tParking+=parking;tExtras+=extrasSum;tKm+=km;tFuelEUR+=fuelEUR;tDriverCost+=driverCost;
         if(profitPLN!==null)tProfitPLN+=profitPLN;
 
         const sym=o.currency==='EUR'?'€':'zł';
-        return{o,freight,hotel,highway,parking,extrasSum,km,fuelEUR,driverCost,profitPLN,sym};
+        return{o,freight,rateBase,hotel,highway,parking,extrasSum,km,fuelEUR,driverCost,profitPLN,sym};
       });
 
       const visibleCols=ORDER_REPORT_COLS.filter(c=>repCols.includes(c.key));
@@ -6769,7 +6769,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         },
         km:({km})=><td style={C.td}>{km?`${km}km`:'–'}</td>,
         freight:({freight,sym})=><td style={C.td}>{freight?`${freight.toFixed(2)} ${sym}`:'–'}</td>,
-        rate_per_km:({freight,km,sym})=><td style={C.td}>{freight&&km?`${(freight/km).toFixed(4)} ${sym}/km`:'–'}</td>,
+        rate_per_km:({rateBase,km,sym})=><td style={C.td}>{rateBase&&km?`${(rateBase/km).toFixed(4)} ${sym}/km`:'–'}</td>,
         hotel:({hotel,sym})=><td style={C.td}>{hotel?`${hotel.toFixed(2)} ${sym}`:'–'}</td>,
         highway:({highway,sym})=><td style={C.td}>{highway?`${highway.toFixed(2)} ${sym}`:'–'}</td>,
         parking:({parking,sym})=><td style={C.td}>{parking?`${parking.toFixed(2)} ${sym}`:'–'}</td>,
@@ -6790,7 +6790,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         status:()=>{const first=!sumaPlaced;sumaPlaced=true;return<td style={{...C.td,fontWeight:600}}>{first?'SUMA':''}</td>;},
         km:()=><td style={{...C.td,fontWeight:600}}>{tKm} km</td>,
         freight:()=><td style={{...C.td,fontWeight:600}}>{tFreight.toFixed(2)}</td>,
-        rate_per_km:()=><td style={{...C.td,fontWeight:600}}>{tKm>0?`${(tFreight/tKm).toFixed(4)}/km`:'–'}</td>,
+        rate_per_km:()=><td style={{...C.td,fontWeight:600}}>{tKm>0?`${(tRateBase/tKm).toFixed(4)}/km`:'–'}</td>,
         hotel:()=><td style={{...C.td,fontWeight:600}}>{tHotel.toFixed(2)}</td>,
         highway:()=><td style={{...C.td,fontWeight:600}}>{tHighway.toFixed(2)}</td>,
         parking:()=><td style={{...C.td,fontWeight:600}}>{tParking.toFixed(2)}</td>,
@@ -6860,7 +6860,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
           <div><label style={C.lbl}>Parking ({sym})</label><input style={C.inp} type="number" step="0.01" value={form.rate_parking||''} onChange={e=>setForm(p=>({...p,rate_parking:e.target.value}))} onKeyDown={handleEnterNext}/></div>
           <div><label style={C.lbl}>Inne ({sym})</label><input style={C.inp} type="number" step="0.01" value={form.rate_other||''} onChange={e=>setForm(p=>({...p,rate_other:e.target.value}))} onKeyDown={handleEnterNext}/></div>
           <div><label style={C.lbl}>Dodatek do paliwa ({sym})</label><input style={C.inp} type="number" step="0.01" value={form.rate_fuel_add||''} onChange={e=>setForm(p=>({...p,rate_fuel_add:e.target.value}))} onKeyDown={handleEnterNext}/></div>
-          <div><label style={C.lbl} title="Dodatnia kwota zwiększa stan nadpłat, ujemna go zmniejsza. Nie wlicza się do średniej stawki za km.">Nadpłata ({sym}) <span style={{color:'#888'}}>+ / −</span></label><input data-testid="form-overpay" style={C.inp} type="number" step="0.01" value={form.overpay||''} onChange={e=>setForm(p=>({...p,overpay:e.target.value}))} onKeyDown={handleEnterNext}/></div>
+          <div><label style={C.lbl} title="Dodatnia kwota zwiększa stan nadpłat, ujemna go zmniejsza. Stawka za km liczy się od frachtu minus nadpłata (kwota pierwotna zlecenia).">Nadpłata ({sym}) <span style={{color:'#888'}}>+ / −</span></label><input data-testid="form-overpay" style={C.inp} type="number" step="0.01" value={form.overpay||''} onChange={e=>setForm(p=>({...p,overpay:e.target.value}))} onKeyDown={handleEnterNext}/></div>
         </div>
         <div style={{marginTop:10}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}><div style={{fontSize:10,color:'#888',fontWeight:500,textTransform:'uppercase',letterSpacing:'0.05em'}}>Inne koszty</div><button style={C.btn} onClick={addExtra}><i className="ti ti-plus"/> Dodaj</button></div>
@@ -6876,7 +6876,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
           const freight=parseFloat(form.rate)||0;
           const hw=parseFloat(form.rate_highway)||0,pk=(parseFloat(form.rate_parking)||0)+(parseFloat(form.rate_other)||0)+(parseFloat(form.rate_fuel_add)||0);
           const ex=extras.reduce((s,e)=>s+(parseFloat(e.amount)||0),0);
-          const deductions=hw+pk+ex;const netKm=freight-deductions;
+          const deductions=hw+pk+ex;const netKm=(freight-ovpNum(form.overpay))-deductions;
           const km=parseFloat(form.kilometers)||0;
           const cons=parseFloat(settings?.avg_consumption)||0,fp=parseFloat(settings?.avg_fuel_price)||0,er=parseFloat(settings?.eur_rate)||0;
           const fuelEUR=km>0&&cons>0&&fp>0?(km/100*cons*fp):0;
@@ -15674,7 +15674,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r285</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r286</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>

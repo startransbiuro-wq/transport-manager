@@ -38,3 +38,4 @@ Link do trasy (r278): pole `route_url` zlecenia (wpisywane w „Dodaj zlecenie�
 
 Edycja/usuwanie zlecenia przez spedytora (r285): w rozwiniętym wierszu `OrdersListLimited` (przyciski Edytuj/Usuń, kompaktowy modal: nr, daty, adresy, pojazd, fracht+waluta, link trasy, ręczne koszty, uwagi — BEZ klienta/zysków). Zablokowane, gdy do zlecenia jest faktura (`invForOrder`); usunięcie zablokowane także, gdy zlecenie ma nadpłaty (spedytor nie usuwa nadpłat). Blokada sprawdzana ponownie przy zapisie.
 
+Stawka za km (r286): liczona od frachtu MINUS nadpłata (`rateBase=freight-ovpNum(o.overpay)`, tj. pierwotna kwota zlecenia: PDF 100 € + nadpłata −200 € → baza 300 €); dotyczy kolumn Stawka/km i sum w raportach oraz podglądu w formularzu. Fracht i ZYSK nadal liczone z faktycznego frachtu (`o.rate`) — nadpłata ich nie zmienia.
