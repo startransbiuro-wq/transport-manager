@@ -2460,6 +2460,13 @@ const Dashboard=({db})=>{
           </div>)}
           {vehicleStats.length===0&&<div style={{color:'#888',fontSize:11,padding:'8px 0'}}>Brak pojazdów</div>}
         </div>
+        {vehicleStats.length>0&&(()=>{const tKm=vehicleStats.reduce((t,x)=>t+x.km,0),tDays=vehicleStats.reduce((t,x)=>t+x.days,0);
+          return<div data-testid="veh-stats-total" style={{display:'flex',alignItems:'center',padding:'8px 0 2px',marginTop:4,borderTop:'1px solid rgba(255,255,255,0.18)',fontWeight:700}}>
+            <span style={{width:140,fontSize:12}}>Razem ({vehicleStats.length})</span>
+            <span style={{width:60,textAlign:'right',fontSize:12,color:'#185FA5'}}>{tKm>0?tKm.toLocaleString():'–'}</span>
+            <span style={{width:100,textAlign:'right',fontSize:12,color:'#3B6D11'}}>{tDays>0?tDays:'–'}</span>
+            <span style={{marginLeft:'auto',fontSize:11,fontWeight:500,opacity:.8}}>{tKm>0&&tDays>0?`śr. ${Math.round(tKm/tDays).toLocaleString()} km/dzień`:''}</span>
+          </div>;})()}
       </div>
     </div>
     {/* Zestawienie zleceń wg pojazdu i miesiąca — desktop only */}
@@ -15737,7 +15744,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-23-r296</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-23-r297</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
