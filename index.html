@@ -2516,7 +2516,7 @@ const Dashboard=({db})=>{
             const profitEUR=freight-highway-parking-extrasSum-fuelEUR;
             const profitPLN=er>0?profitEUR*er-driverCost:null;
 
-            tFreight+=freight;tRateBase+=rateBase;tHotel+=hotel;tHighway+=highway;tParking+=parking;tExtras+=extrasSum;tKm+=km;tFuelEUR+=fuelEUR;tDriverCost+=driverCost;
+            tFreight+=freight;if(km>0)tRateBase+=rateBase;tHotel+=hotel;tHighway+=highway;tParking+=parking;tExtras+=extrasSum;tKm+=km;tFuelEUR+=fuelEUR;tDriverCost+=driverCost;
             if(profitPLN!==null)tProfitPLN+=profitPLN;
 
             const sym=o.currency==='EUR'?'€':'zł';
@@ -6783,7 +6783,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         const profitEUR=freight-highway-parking-extrasSum-fuelEUR;
         const profitPLN=er>0?profitEUR*er-driverCost:null;
 
-        tFreight+=freight;tRateBase+=rateBase;tHotel+=hotel;tHighway+=highway;tParking+=parking;tExtras+=extrasSum;tKm+=km;tFuelEUR+=fuelEUR;tDriverCost+=driverCost;
+        tFreight+=freight;if(km>0)tRateBase+=rateBase;tHotel+=hotel;tHighway+=highway;tParking+=parking;tExtras+=extrasSum;tKm+=km;tFuelEUR+=fuelEUR;tDriverCost+=driverCost;
         if(profitPLN!==null)tProfitPLN+=profitPLN;
 
         const sym=o.currency==='EUR'?'€':'zł';
@@ -15737,7 +15737,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-23-r295</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-23-r296</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
