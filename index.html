@@ -6225,7 +6225,7 @@ const OrdersMobileList=({rows,head,detail,testid})=>{
     {rows.length===0&&<div style={{textAlign:'center',padding:20,opacity:.6,fontSize:12}}>Brak zleceń dla wybranych filtrów.</div>}
   </div>;
 };
-const SP_LABELS={order_number:'Nr zlecenia',load_date:'Data załadunku',unload_date:'Data rozładunku',load_address:'Adres załadunku',unload_address:'Adres rozładunku',vehicle_reg:'Pojazd',driver_name:'Kierowca',rate:'Fracht',currency:'Waluta',route_url:'Link do trasy',manual_notes:'Uwagi',kilometers:'Przebieg (km)',rate_hotel:'Hotel',rate_highway:'Autostrady',rate_parking:'Parking',rate_fuel_add:'Dodatek do paliwa',rate_other:'Inne'};
+const SP_LABELS={order_number:'Nr zlecenia',load_date:'Data załadunku',unload_date:'Data rozładunku',load_address:'Adres załadunku',unload_address:'Adres rozładunku',vehicle_reg:'Pojazd',driver_name:'Kierowca',rate:'Fracht',currency:'Waluta',route_url:'Link do trasy',manual_notes:'Uwagi',kilometers:'Przebieg (km)',rate_hotel:'Hotel',rate_highway:'Autostrady',rate_parking:'Parking',rate_fuel_add:'Dodatek do paliwa',rate_other:'Inne',overpay:'Nadpłata'};
 const spFmt=iso=>{try{return new Date(iso).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'});}catch(e){return String(iso||'');}};
 // tylko widok admina: kropka przy zleceniu edytowanym przez spedytora
 const SpedDot=({o})=>(o&&o.sped_edits&&o.sped_edits.length)?<span data-testid="sped-dot" title={'Edytowane przez spedytora ('+o.sped_edits.length+'×) — szczegóły w edycji zlecenia'} style={{display:'inline-block',width:8,height:8,minWidth:8,borderRadius:'50%',background:'#EF9F27',marginLeft:6,verticalAlign:'middle',boxShadow:'0 0 0 2px rgba(239,159,39,.25)'}}/>:null;
@@ -6244,7 +6244,7 @@ const routeHref=u=>{u=String(u||'').trim();if(!u)return'';return /^https?:\/\//i
 const OrdersListLimited=({db,meName})=>{
   const isMob=useIsMobile();
   const [orders,setOrders]=db.orders;const [contractors]=db.contractors;const [invoices]=db.invoices;
-  const [ovpAll]=db.overpayments;const [vehiclesL]=db.vehicles;const [tripsL]=db.trips;
+  const [ovpAll,setOvpL]=db.overpayments;const [vehiclesL]=db.vehicles;const [tripsL]=db.trips;
   const [editO,setEditO]=useState(null);
   // edycja/usuwanie zlecenia przez spedytora — zablokowane, gdy do zlecenia wystawiono fakturę
   const lockMsg=o=>invForOrder(o,invoices||[])?'Do zlecenia wystawiono fakturę — edycja i usuwanie są zablokowane.':'';
@@ -6255,15 +6255,17 @@ const OrdersListLimited=({db,meName})=>{
     if(hasOvp(o)){alert('To zlecenie ma nadpłaty — usunąć je może tylko administrator.');return;}
     if(!confirm('Usunąć zlecenie '+(o.order_number||'')+'?'))return;
     setOrders(p=>p.map(x=>x.id===o.id?{...x,deleted_by_sped:{at:new Date().toISOString(),by:me}}:x));};
-  const EDIT_KEYS=['order_number','load_date','unload_date','load_address','unload_address','vehicle_reg','driver_name','rate','currency','route_url','manual_notes','kilometers','rate_hotel','rate_highway','rate_parking','rate_fuel_add','rate_other'];
+  const EDIT_KEYS=['order_number','load_date','unload_date','load_address','unload_address','vehicle_reg','driver_name','rate','currency','route_url','manual_notes','kilometers','rate_hotel','rate_highway','rate_parking','rate_fuel_add','rate_other','overpay'];
   const startEdit=o=>{if(!canEd(o))return;const m=lockMsg(o);if(m){alert(m);return;}const e={id:o.id};EDIT_KEYS.forEach(k=>{e[k]=o[k]==null?'':o[k];});e.currency=e.currency||'EUR';setEditO(e);};
   const saveEdit=()=>{const cur=orders.find(x=>x.id===editO.id);if(!cur){setEditO(null);return;}
     const m=lockMsg(cur);if(m){alert(m);setEditO(null);return;}
     if(!String(editO.order_number||'').trim()){alert('Podaj numer zlecenia.');return;}
-    const OPT=['route_url','manual_notes','kilometers','rate_hotel','rate_highway','rate_parking','rate_fuel_add','rate_other','driver_name'];
+    const OPT=['overpay','route_url','manual_notes','kilometers','rate_hotel','rate_highway','rate_parking','rate_fuel_add','rate_other','driver_name'];
     const ch=[];const upd={};
-    EDIT_KEYS.forEach(k=>{let v=typeof editO[k]==='string'?editO[k].trim():editO[k];if(v==null)v='';const before=cur[k]==null?'':cur[k];if(String(before)!==String(v)){ch.push({k,from:before,to:v});}upd[k]=v;});
+    EDIT_KEYS.forEach(k=>{let v=typeof editO[k]==='string'?editO[k].trim():editO[k];if(v==null)v='';if(k==='overpay'){const r=Math.round(ovpNum(v)*100)/100;v=r?String(r):'';}const before=cur[k]==null?'':cur[k];if(String(before)!==String(v)){ch.push({k,from:before,to:v});}upd[k]=v;});
     if(!ch.length){setEditO(null);return;}
+    const dOvp=Math.round((ovpNum(upd.overpay)-ovpNum(cur.overpay))*100)/100;
+    if(dOvp!==0&&setOvpL)setOvpL(p=>[...(Array.isArray(p)?p:[]),{id:gid(),date:today(),order_id:cur.id,order_number:upd.order_number||cur.order_number||'',client_name:cur.client_name||'',amount:dOvp,currency:upd.currency||cur.currency||'EUR',note:'zmiana w zleceniu (spedytor)',source:'zlecenie'}]);
     setOrders(p=>p.map(x=>{if(x.id!==editO.id)return x;const n={...x};EDIT_KEYS.forEach(k=>{const v=upd[k];if(v===''&&OPT.includes(k))delete n[k];else n[k]=v;});n.sped_edits=[...(x.sped_edits||[]),{at:new Date().toISOString(),by:me,ch}];return n;}));
     setEditO(null);};
   const eSet=(k,v)=>setEditO(p=>({...p,[k]:v}));
@@ -6376,6 +6378,7 @@ const OrdersListLimited=({db,meName})=>{
         {eFld('load_address','Adres załadunku','text',true)}
         {eFld('unload_address','Adres rozładunku','text',true)}
         {eFld('rate','Fracht','number')}
+        {eFld('overpay','Nadpłata (+ / −)','number')}
         <div><label style={C.lbl}>Waluta</label><select data-testid="oe-currency" style={C.inp} value={editO.currency||'EUR'} onChange={e=>eSet('currency',e.target.value)}><option value="EUR">EUR</option><option value="PLN">PLN</option><option value="USD">USD</option></select></div>
         {eFld('route_url','Link do trasy','url',true,{placeholder:'Wklej link (np. z Google Maps)…'})}
       </div>
@@ -15721,7 +15724,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-22-r288</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-23-r289</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
