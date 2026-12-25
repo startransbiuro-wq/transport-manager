@@ -6629,31 +6629,33 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
             <button style={C.btn} onClick={()=>{if(!confirm('Usunąć zlecenie razem z jego nadpłatami?'))return;setOrders(p=>p.filter(x=>x.id!==o.id));setOvp(p=>(Array.isArray(p)?p:[]).filter(e=>e.order_id!==o.id));}}><i className="ti ti-trash"/> Usuń</button>
           </div>
         </>;}}/>}
-    <div style={{...C.card,...(isMob?{display:'none'}:null)}}><div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12,tableLayout:'fixed',minWidth:900}}>
+    <div style={{...C.card,...(isMob?{display:'none'}:null)}}><div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12,tableLayout:'fixed',minWidth:1200}}>
       <colgroup>
         <col style={{width:28}}/>{/* checkbox */}
-        <col style={{width:220}}/>{/* Nr zlecenia */}
-        <col style={{width:100}}/>{/* Załadunek adres */}
-        <col style={{width:100}}/>{/* Rozładunek adres */}
-        <col style={{width:88}}/>{/* Daty */}
-        <col style={{width:110}}/>{/* Kierowca */}
-        <col style={{width:72}}/>{/* Pojazd */}
-        <col style={{width:54}}/>{/* km */}
-        <col style={{width:90}}/>{/* Stawka */}
-        <col style={{width:70}}/>{/* Hotel */}
-        <col style={{width:70}}/>{/* Autostrady */}
-        <col style={{width:70}}/>{/* Parking */}
-        <col style={{width:80}}/>{/* Stawka/km */}
-        <col style={{width:86}}/>{/* Zysk */}
-        <col style={{width:30}}/>{/* PDF */}
-        <col style={{width:80}}/>{/* Akcje */}
+        <col style={{width:135}}/>{/* Nr zlecenia */}
+        <col style={{width:70}}/>{/* Załadunek adres */}
+        <col style={{width:70}}/>{/* Rozładunek adres */}
+        <col style={{width:84}}/>{/* Daty */}
+        <col style={{width:130}}/>{/* Kierowca / Pojazd */}
+        <col style={{width:48}}/>{/* km */}
+        <col style={{width:82}}/>{/* Stawka */}
+        <col style={{width:56}}/>{/* Hotel */}
+        <col style={{width:62}}/>{/* Autostrady */}
+        <col style={{width:56}}/>{/* Parking */}
+        <col style={{width:50}}/>{/* Inne */}
+        <col style={{width:62}}/>{/* Dodatek do paliwa */}
+        <col style={{width:76}}/>{/* Nadpłata */}
+        <col style={{width:62}}/>{/* Stawka/km */}
+        <col style={{width:76}}/>{/* Zysk */}
+        <col style={{width:28}}/>{/* PDF */}
+        <col style={{width:84}}/>{/* Akcje */}
       </colgroup>
       <thead><tr style={{background:'#F2F4F7'}}>
         <th style={{...C.th,width:28}}><input type="checkbox" checked={selected.size>0&&filtered.every(o=>selected.has(o.id))} onChange={()=>{
           if(filtered.every(o=>selected.has(o.id)))setSelected(new Set());
           else setSelected(new Set(filtered.map(o=>o.id)));
         }} style={{cursor:'pointer',width:13,height:13}}/></th>
-        {[['Nr zlecenia',220],['Adres załadunku',100],['Adres rozładunku',100],['Daty',88],['Kierowca',110],['Pojazd',72],['km',54],['Stawka',90],['Hotel',70],['Autostrady',70],['Parking',70],['Stawka/km',80],['Zysk PLN',86],['PDF',30],['',80]].map(([h])=><th key={h} style={{...C.th,padding:'6px 8px',fontSize:11,whiteSpace:'nowrap'}}>{h}</th>)}
+        {[['Nr zlecenia',220],['Adres załadunku',100],['Adres rozładunku',100],['Daty',88],['Kierowca / pojazd',140],['km',54],['Stawka',90],['Hotel',70],['Autostrady',70],['Parking',70],['Inne',70],['Dod. paliwo',80],['Nadpłata',84],['Stawka/km',80],['Zysk PLN',86],['PDF',30],['',80]].map(([h])=><th key={h} style={{...C.th,padding:'6px 8px',fontSize:11,whiteSpace:'normal',lineHeight:1.15}}>{h}</th>)}
       </tr></thead>
       <tbody>{filtered.map(o=>{
         const freight=parseFloat(o.rate)||0;const rateBase=ordNetBase(o,true);
@@ -6690,14 +6692,16 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
             <div style={{whiteSpace:'nowrap',color:'#555'}}>{o.load_date||'–'}</div>
             <div style={{whiteSpace:'nowrap',color:'#888',fontSize:10}}>{o.unload_date||'–'}</div>
           </td>
-          <td style={tdS}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{o.driver_name||(()=>{const ref=o.load_date||o.unload_date;const t=o.vehicle_reg&&ref?trips.find(t=>regKey(t.vehicle_reg)===regKey(o.vehicle_reg)&&t.start_date&&t.start_date<=ref&&(!t.end_date||t.end_date>=ref)):null;return t&&t.driver_name?<span title="Kierowca z wyjazdu (nie zapisany w zleceniu)" style={{opacity:.75,fontStyle:'italic'}}>{t.driver_name}</span>:'–';})()}</div></td>
-          <td style={tdS}>{o.vehicle_reg||'–'}</td>
+          <td style={{...tdS,overflow:'visible',whiteSpace:'normal'}}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{o.driver_name||(()=>{const ref=o.load_date||o.unload_date;const t=o.vehicle_reg&&ref?trips.find(t=>regKey(t.vehicle_reg)===regKey(o.vehicle_reg)&&t.start_date&&t.start_date<=ref&&(!t.end_date||t.end_date>=ref)):null;return t&&t.driver_name?<span title="Kierowca z wyjazdu (nie zapisany w zleceniu)" style={{opacity:.75,fontStyle:'italic'}}>{t.driver_name}</span>:'–';})()}</div><div data-testid="ol-vehicle" style={{fontSize:11,color:'#888',whiteSpace:'nowrap',marginTop:1}}>{o.vehicle_reg||'–'}</div></td>
           <td style={{...tdS,textAlign:'right'}}>{km?`${km}`:'–'}</td>
           <td style={{...tdS,textAlign:'right',fontWeight:500}}>{o.rate?`${o.rate} ${o.currency||'EUR'}`:'–'}</td>
           <td style={{...tdS,textAlign:'right'}}>{o.rate_hotel?`${parseFloat(o.rate_hotel).toFixed(2)}`:'–'}</td>
           <td style={{...tdS,textAlign:'right'}}>{o.rate_highway?`${parseFloat(o.rate_highway).toFixed(2)}`:'–'}</td>
           <td style={{...tdS,textAlign:'right'}}>{o.rate_parking?`${parseFloat(o.rate_parking).toFixed(2)}`:'–'}</td>
-          <td style={{...tdS,textAlign:'right',fontWeight:500}}>{(()=>{const netFreight=(freight-ovpNum(o.overpay))-highway-parking-hotel-(parseFloat(o.rate_other)||0)-(parseFloat(o.rate_fuel_add)||0)-extrasSum;return km>0?`${(netFreight/km).toFixed(3)}`:'–';})()}</td>
+          <td style={{...tdS,textAlign:'right'}}>{parseFloat(o.rate_other)?`${parseFloat(o.rate_other).toFixed(2)}`:'–'}</td>
+          <td style={{...tdS,textAlign:'right'}}>{parseFloat(o.rate_fuel_add)?`${parseFloat(o.rate_fuel_add).toFixed(2)}`:'–'}</td>
+          <td style={{...tdS,textAlign:'right',color:ovpNum(o.overpay)>0?'#3B6D11':ovpNum(o.overpay)<0?'#A32D2D':undefined}}>{ovpNum(o.overpay)?`${ovpNum(o.overpay)>0?'+':''}${ovpNum(o.overpay).toFixed(2)}`:'–'}</td>
+          <td style={{...tdS,textAlign:'right',fontWeight:500}} data-testid="ol-rpk-admin">{km>0&&freight?`${(ordNetBase(o,false)/km).toFixed(3)}`:'–'}</td>
           <td style={{...tdS,textAlign:'right',fontWeight:600,color:profitPLN===null?'#aaa':profitPLN>=0?'#3B6D11':'#A32D2D'}}>
             {profitPLN===null?'–':`${profitPLN>=0?'+':''}${profitPLN.toFixed(0)} zł`}
           </td>
@@ -6724,7 +6728,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         const fp=parseFloat(settings.avg_fuel_price)||0;
         let totalProfit=0;let hasProfit=false;
         let totalFreight=0;let totalKm=0;
-        let totalHotel=0;let totalHighway=0;let totalParking=0;let totalExtras=0;
+        let totalHotel=0;let totalHighway=0;let totalParking=0;let totalExtras=0;let totalOther=0,totalFuelAdd=0,totalOvp=0,totalNetBase=0,totalNetKm=0;
         filtered.forEach(o=>{
           const freight=parseFloat(o.rate)||0;const rateBase=ordNetBase(o,true);
           const highway=parseFloat(o.rate_highway)||0;
@@ -6735,6 +6739,7 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
           totalFreight+=freight;
           totalKm+=km;
           totalHotel+=hotel;totalHighway+=highway;totalParking+=parking;totalExtras+=extrasSum;
+          totalOther+=parseFloat(o.rate_other)||0;totalFuelAdd+=parseFloat(o.rate_fuel_add)||0;totalOvp+=ovpNum(o.overpay);if(km>0&&freight){totalNetBase+=ordNetBase(o,false);totalNetKm+=km;}
           const fuelEUR=km>0&&cons>0&&fp>0?(km/100*cons*fp):0;
           const refDate=o.load_date||today();
           const mTrip=trips.find(t=>t.vehicle_reg===o.vehicle_reg&&t.start_date&&t.start_date<=refDate&&(!t.end_date||t.end_date>=refDate));
@@ -6745,13 +6750,16 @@ const OrdersList=({db,onCreateInvoice,onOpenInvoicePreview,onEditInvoice,onPrint
         });
         return<tfoot><tr style={{background:'#F2F4F7',fontWeight:700}}>
           <td style={C.td}></td>
-          <td style={C.td} colSpan={6}>Suma ({filtered.length} zleceń)</td>
+          <td style={C.td} colSpan={5}>Suma ({filtered.length} zleceń)</td>
           <td style={{...C.td,textAlign:'right'}}>{totalKm.toLocaleString()}</td>
           <td style={{...C.td,textAlign:'right'}}>{totalFreight.toFixed(2)} EUR</td>
           <td style={{...C.td,textAlign:'right'}}>{totalHotel.toFixed(2)}</td>
           <td style={{...C.td,textAlign:'right'}}>{totalHighway.toFixed(2)}</td>
           <td style={{...C.td,textAlign:'right'}}>{totalParking.toFixed(2)}</td>
-          <td style={{...C.td,textAlign:'right',fontWeight:500}}>{totalKm>0?`${((totalFreight-totalHighway-totalParking-totalHotel-totalExtras)/totalKm).toFixed(3)}`:'–'}</td>
+          <td style={{...C.td,textAlign:'right'}}>{totalOther.toFixed(2)}</td>
+          <td style={{...C.td,textAlign:'right'}}>{totalFuelAdd.toFixed(2)}</td>
+          <td style={{...C.td,textAlign:'right'}}>{totalOvp?`${totalOvp>0?'+':''}${totalOvp.toFixed(2)}`:'–'}</td>
+          <td style={{...C.td,textAlign:'right',fontWeight:500}}>{totalNetKm>0?`${(totalNetBase/totalNetKm).toFixed(3)}`:'–'}</td>
           <td style={{...C.td,fontSize:13,color:hasProfit?(totalProfit>=0?'#3B6D11':'#A32D2D'):'#aaa'}}>{hasProfit?`${totalProfit>=0?'+':''}${totalProfit.toFixed(0)} zł`:'–'}</td>
           <td style={C.td} colSpan={2}></td>
         </tr></tfoot>;
@@ -15744,7 +15752,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-23-r297</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-25-r298</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
