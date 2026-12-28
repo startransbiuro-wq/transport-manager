@@ -74,3 +74,5 @@ Telefon (r314): Faktury wspólne (`table[data-testid="sh-table"]`) na telefonie 
 Ruchomy przycisk menu na telefonie (r316, obie aplikacje): okrągły przycisk ☰ można przeciągnąć w dowolne miejsce, położenie w localStorage (`tm.fabpos` / `pojemniki.fabpos`); zwykłe dotknięcie otwiera menu.
 
 Faktury wspólne na telefonie (r318): układ jak w aplikacji mamy — karta z przyciskami Wgraj/Pobierz z KSeF/Zapłać (`.sh-up`) jest UKRYTA na telefonie (tak samo u mamy), filtry w siatce `.shf` (miesiąc, chipy przewijane, status i szukaj na całą szerokość).
+
+Szczegóły faktury wspólnej na telefonie (r319): pozycje to zwarte bloki (nazwa, ilość/netto/VAT/brutto) bez przewijania w bok.
