@@ -136,7 +136,19 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
   const base = Deno.env.get("KSEF_BASE_URL");
   // deno-lint-ignore no-explicit-any
   const client: any = new KSeFClient(base ? { environment: env as never, baseUrl: base } : { environment: env as never });
-  await client.loginWithToken(acc.token, acc.nip);
+  try {
+    await client.loginWithToken(acc.token, acc.nip);
+  } catch (e) {
+    const x = e as any;
+    let det = "";
+    try {
+      const keys = ["name", "statusCode", "status", "code", "details", "response", "body", "data", "exception", "cause"];
+      const o: Record<string, unknown> = {};
+      for (const k of keys) if (x && x[k] !== undefined) o[k] = x[k] instanceof Error ? String(x[k].message) : x[k];
+      det = JSON.stringify(o);
+    } catch { /* ignore */ }
+    throw new Error(`Logowanie do KSeF (${acc.nip}, ${Deno.env.get("KSEF_ENV") ?? "PROD"}): ${String(x?.message ?? x)} ${det}`.slice(0, 600));
+  }
 
   const stId = `cursor:${acc.nip}`;
   const st = (await getState(stId)) ?? {};
@@ -248,13 +260,13 @@ Deno.serve(async (req) => {
         out.accounts.push(r); out.added += r.added; out.enriched += r.enriched; out.pending += r.pending;
         r.errors.forEach((e) => out.errors.push(`${r.label}: ${e}`));
       } catch (e) {
-        out.errors.push(`${acc.label ?? acc.nip}: ${String((e as Error).message || e).slice(0, 220)}`);
+        out.errors.push(`${acc.label ?? acc.nip}: ${String((e as Error).message || e).slice(0, 700)}`);
         out.accounts.push({ nip: acc.nip, label: acc.label ?? acc.nip, failed: true });
       }
     }
     out.ok = out.errors.length === 0;
   } catch (e) {
-    out.ok = false; out.errors.push(String((e as Error).message || e).slice(0, 220));
+    out.ok = false; out.errors.push(String((e as Error).message || e).slice(0, 700));
   }
   if (!body.dry) await setState("status", out); else await setState("status", { ...(status ?? {}), running_at: null });
   return json(out);
