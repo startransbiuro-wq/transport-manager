@@ -11320,8 +11320,8 @@ const Finanse=({db,who})=>{
         <tbody>{monthCosts.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(c=>(<React.Fragment key={c.id}><tr style={rowSel[c.id]?{background:'rgba(24,95,165,0.10)'}:undefined}>
           <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel" checked={!!rowSel[c.id]} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};if(on)n[c.id]=true;else delete n[c.id];return n;});}}/></td>
           <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}>{(c.items&&c.items.length>0)||c.ksef_number||c.description?<button data-testid="cost-expand" onClick={()=>toggleRow(c.id)} title={openRows.has(c.id)?'Zwiń pozycje':'Pokaż pozycje faktury'} style={{...C.btn,padding:'1px 5px',border:'none',background:'transparent'}}><i className={'ti '+(openRows.has(c.id)?'ti-chevron-up':'ti-chevron-down')}/></button>:null}</td>
-          <td style={C.td}>{c.date}</td>
-          <td style={C.td}>{c.seller||'–'}<button data-testid="cost-ksef-pill" onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,ksef:!x.ksef,ksef_manual:true}:x))} title={c.ksef?'Faktura jest w KSeF — kliknij, aby odznaczyć':'Brak w KSeF — kliknij, aby zaznaczyć'} style={{...bdg(c.ksef?'green':'gray'),cursor:'pointer',border:'none',padding:'1px 6px',borderRadius:20,fontSize:9,marginLeft:6,opacity:c.ksef?1:.55}}>{c.ksef?'✓ KSeF':'KSeF'}</button></td>
+          <td style={{...C.td,whiteSpace:'nowrap'}}>{c.date}<button data-testid="cost-ksef-pill" onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,ksef:!x.ksef,ksef_manual:true}:x))} title={c.ksef?'Faktura jest w KSeF — kliknij, aby odznaczyć':'Brak w KSeF — kliknij, aby zaznaczyć'} style={{...bdg(c.ksef?'green':'gray'),cursor:'pointer',border:'none',padding:'1px 6px',borderRadius:20,fontSize:9,marginLeft:6,display:'inline-block',minWidth:46,textAlign:'center',opacity:c.ksef?1:.55}}>{c.ksef?'✓ KSeF':'KSeF'}</button></td>
+          <td style={C.td}>{c.seller||'–'}</td>
           <td style={{...C.td,fontFamily:'monospace',fontSize:10}}>{c.invoice_number||'–'}</td>
           <td style={C.td}>{c.amount_net?`${parseFloat(c.amount_net).toFixed(2)} ${c.currency||'PLN'}`:'–'}</td>
           <td style={C.td}><strong>{parseFloat(c.amount_gross||0).toFixed(2)} {c.currency||'PLN'}</strong></td>
@@ -15851,7 +15851,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r310</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r311</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
