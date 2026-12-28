@@ -10977,6 +10977,7 @@ const Finanse=({db,who})=>{
   const [trEdit,setTrEdit]=useState({});const [trSel,setTrSel]=useState({});
   const [trDate,setTrDate]=useState(today());const [trMark,setTrMark]=useState(false);const [trFmt,setTrFmt]=useState('elixir');
   const [trPayer,setTrPayer]=useState({name:'',addr:'',bank:''});
+  const [payDlg,setPayDlg]=useState(null);       // okno daty zapłaty {id,date}
   const [rowSel,setRowSel]=useState({});          // zaznaczone faktury w tabeli kosztów (id→true)
   const [trOnly,setTrOnly]=useState(null);       // null = paczka ze wszystkich niezapłaconych PLN; tablica id = tylko zaznaczone
   const trAll=costs.filter(c=>!c.paid&&(c.currency||'PLN')==='PLN'&&(Number(c.amount_gross)||0)>0).slice().sort((a,b)=>String(a.due_date||'9999').localeCompare(String(b.due_date||'9999')));
@@ -11141,6 +11142,7 @@ const Finanse=({db,who})=>{
     }
     setSaving(true);
     const item={...form,type:form.type||costTab};
+    item.paid_date=item.paid?(item.paid_date||today()):'';
     const result=await(form.id?setCosts(p=>p.map(x=>x.id===form.id?{...x,...item}:x)):setCosts(p=>[...p,{...item,id:gid(),created_at:today()}]));
     setSaving(false);
     if(result?.synced===false){
@@ -11282,23 +11284,23 @@ const Finanse=({db,who})=>{
           <button data-testid="cost-sel-clear" style={C.btn} onClick={()=>setRowSel({})}>Odznacz</button>
         </div>;})()}
       <table style={{width:'100%',borderCollapse:'collapse'}}>
-        <thead><tr><th style={{...C.th,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel-all" title="Zaznacz / odznacz wszystkie widoczne" checked={monthCosts.length>0&&monthCosts.every(c=>rowSel[c.id])} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};monthCosts.forEach(c=>{if(on)n[c.id]=true;else delete n[c.id];});return n;});}}/></th>{['','Data','Kategoria','Sprzedawca','Nr faktury','Opis','Netto','Brutto',costTab==='księgowe'?'Rozliczenie':'Płatność','Księgowy','KSeF','PDF',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
+        <thead><tr><th style={{...C.th,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel-all" title="Zaznacz / odznacz wszystkie widoczne" checked={monthCosts.length>0&&monthCosts.every(c=>rowSel[c.id])} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};monthCosts.forEach(c=>{if(on)n[c.id]=true;else delete n[c.id];});return n;});}}/></th>{['','Data','Kategoria','Sprzedawca','Nr faktury','Netto','Brutto',costTab==='księgowe'?'Rozliczenie':'Płatność','Księgowy','KSeF','PDF',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
         <tbody>{monthCosts.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(c=>(<React.Fragment key={c.id}><tr style={rowSel[c.id]?{background:'rgba(24,95,165,0.10)'}:undefined}>
           <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel" checked={!!rowSel[c.id]} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};if(on)n[c.id]=true;else delete n[c.id];return n;});}}/></td>
-          <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}>{(c.items&&c.items.length>0)||c.ksef_number?<button data-testid="cost-expand" onClick={()=>toggleRow(c.id)} title={openRows.has(c.id)?'Zwiń pozycje':'Pokaż pozycje faktury'} style={{...C.btn,padding:'1px 5px',border:'none',background:'transparent'}}><i className={'ti '+(openRows.has(c.id)?'ti-chevron-up':'ti-chevron-down')}/></button>:null}</td>
+          <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}>{(c.items&&c.items.length>0)||c.ksef_number||c.description?<button data-testid="cost-expand" onClick={()=>toggleRow(c.id)} title={openRows.has(c.id)?'Zwiń pozycje':'Pokaż pozycje faktury'} style={{...C.btn,padding:'1px 5px',border:'none',background:'transparent'}}><i className={'ti '+(openRows.has(c.id)?'ti-chevron-up':'ti-chevron-down')}/></button>:null}</td>
           <td style={C.td}>{c.date}</td>
           <td style={C.td}>{c.category?<span style={bdg('gray')}>{c.category}</span>:'–'}</td>
           <td style={C.td}>{c.seller||'–'}</td>
           <td style={{...C.td,fontFamily:'monospace',fontSize:10}}>{c.invoice_number||'–'}</td>
-          <td style={{...C.td,maxWidth:200}}><div style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{c.description||'–'}</div></td>
           <td style={C.td}>{c.amount_net?`${parseFloat(c.amount_net).toFixed(2)} ${c.currency||'PLN'}`:'–'}</td>
           <td style={C.td}><strong>{parseFloat(c.amount_gross||0).toFixed(2)} {c.currency||'PLN'}</strong></td>
-          <td style={C.td}><button onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,paid:!x.paid}:x))} style={{...bdg(c.paid?'green':'red'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10}}>{costTab==='księgowe'?(c.paid?'✓ Rozliczony':'✗ Nierozliczony'):(c.paid?'✓ Zapłacony':'✗ Niezapłacony')}</button></td>
+          <td style={C.td}><button data-testid="cost-paid" onClick={()=>setPayDlg({id:c.id,date:c.paid_date||today()})} title={c.paid?'Zmień datę albo cofnij':'Oznacz jako zapłacony (z datą)'} style={{...bdg(c.paid?'green':'red'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10}}>{costTab==='księgowe'?(c.paid?'✓ Rozliczony':'✗ Nierozliczony'):(c.paid?'✓ Zapłacony':'✗ Niezapłacony')}</button>{c.paid&&c.paid_date&&<div data-testid="cost-paid-date" style={{fontSize:9.5,opacity:.65,marginTop:2,whiteSpace:'nowrap'}}>{String(c.paid_date).split('-').reverse().join('.')}</div>}</td>
           <td style={C.td}>{costTab==='realne'&&<button onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,also_accountant:!x.also_accountant}:x))} style={{...bdg(c.also_accountant?'green':'gray'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10}}>{c.also_accountant?'✓ Księgowy':'– Księgowy'}</button>}{costTab==='realne'&&<button title="Przenieś do kosztów księgowych (usuwa z realnych)" onClick={()=>{if(confirm('Przenieść ten koszt tylko do kosztów księgowych? Zniknie z kosztów realnych.'))setCosts(p=>p.map(x=>x.id===c.id?{...x,type:'księgowe',also_accountant:false}:x));}} style={{...bdg('blue'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10,marginLeft:4}}>→ Tylko księgowy</button>}{costTab==='księgowe'&&c.also_accountant&&<span style={{...bdg('blue'),fontSize:10}}>z realnych</span>}</td>
           <td style={C.td}><button onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,ksef:!x.ksef}:x))} style={{...bdg(c.ksef?'green':'gray'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10}}>{c.ksef?'✓ KSeF':'– KSeF'}</button></td>
           <td style={C.td}>{c.doc_file?<button style={{...C.btn,padding:'2px 5px',color:'#185FA5'}} onClick={()=>setPdfPreview({data:c.doc_file,name:c.doc_file_name})} title="Podgląd"><i className="ti ti-file-type-pdf"/></button>:<span style={{color:'#aaa',fontSize:10}}>–</span>}</td>
           <td style={C.td}><button style={{...C.btn,padding:'2px 5px'}} onClick={()=>{setForm(c);setManualCat(!costCategories.includes(c.category)&&!!c.category);setModal(true)}}><i className="ti ti-edit"/></button><button style={{...C.btn,padding:'2px 5px',marginLeft:3}} onClick={()=>{if(c.doc_file&&c.doc_file.includes(BUCKET))sbDeleteFile(c.doc_file).catch(()=>{});setCosts(p=>p.filter(x=>x.id!==c.id));}}><i className="ti ti-trash"/></button></td>
-        </tr>{openRows.has(c.id)&&<tr data-testid="cost-details"><td colSpan={14} style={{...C.td,background:'rgba(127,127,127,0.07)',padding:'8px 14px 12px 34px'}}>
+        </tr>{openRows.has(c.id)&&<tr data-testid="cost-details"><td colSpan={13} style={{...C.td,background:'rgba(127,127,127,0.07)',padding:'8px 14px 12px 34px'}}>
+          {c.description&&<div data-testid="cost-desc" style={{marginBottom:8,fontSize:12}}><span style={{fontSize:11,opacity:.6}}>Opis:</span> <strong style={{fontWeight:600}}>{c.description}</strong></div>}
           {c.items&&c.items.length>0?<table style={{width:'100%',borderCollapse:'collapse',fontSize:11}}>
             <thead><tr>{['Lp.','Pozycja','Ilość','Cena netto','Netto','VAT','Brutto'].map(t=><th key={t} style={{...C.th,fontSize:10,padding:'3px 8px'}}>{t}</th>)}</tr></thead>
             <tbody>{c.items.map((it,i)=>{const n=parseFloat(it.net)||0,r=parseFloat(it.vat_rate),vt=it.vat!==''&&it.vat!==undefined?parseFloat(it.vat):(isNaN(r)?0:n*r/100);const gr=it.gross!==''&&it.gross!==undefined?parseFloat(it.gross):n+vt;return<tr key={i}>
@@ -11343,6 +11345,17 @@ const Finanse=({db,who})=>{
       </div>}
     </div>
 
+    {payDlg&&(()=>{const c=costs.find(x=>x.id===payDlg.id);if(!c)return null;const book=costTab==='księgowe';
+      const apply=()=>{if(!payDlg.date){alert('Wybierz datę.');return;}setCosts(p=>p.map(x=>x.id===c.id?{...x,paid:true,paid_date:payDlg.date}:x));setPayDlg(null);};
+      return<Modal title={c.paid?(book?'Data rozliczenia':'Data zapłaty'):(book?'Oznacz jako rozliczony':'Oznacz jako zapłacony')} onClose={()=>setPayDlg(null)}>
+        <div style={{fontSize:12,opacity:.7,marginBottom:10}}>{c.seller||''} {c.invoice_number||''} — <strong>{parseFloat(c.amount_gross||0).toFixed(2)} {c.currency||'PLN'}</strong></div>
+        <label style={C.lbl}>{book?'Data rozliczenia':'Data zapłaty'}</label>
+        <input data-testid="pay-date" type="date" style={C.inp} value={payDlg.date||''} onChange={e=>setPayDlg(p=>({...p,date:e.target.value}))}/>
+        <div style={{display:'flex',gap:6,justifyContent:'flex-end',marginTop:14}}>
+          {c.paid&&<button data-testid="pay-undo" style={{...C.btn,color:'#A32D2D',marginRight:'auto'}} onClick={()=>{setCosts(p=>p.map(x=>x.id===c.id?{...x,paid:false,paid_date:''}:x));setPayDlg(null);}}>{book?'Cofnij rozliczenie':'Cofnij zapłatę'}</button>}
+          <button style={C.btn} onClick={()=>setPayDlg(null)}>Anuluj</button>
+          <button data-testid="pay-ok" style={C.btnP} onClick={apply}>{c.paid?'Zapisz datę':(book?'Oznacz jako rozliczony':'Oznacz jako zapłacony')}</button></div>
+      </Modal>;})()}
     {modal&&<Modal title={form.id?'Edytuj koszt':`Dodaj koszt — ${costTab==='realne'?'realny':'do księgowego'}`} onClose={()=>setModal(false)} wide>
       <div style={{marginBottom:10,padding:'8px 10px',background:'#F2F4F7',borderRadius:8}}>
         <label style={C.lbl}>Rodzaj kosztu</label>
@@ -11381,7 +11394,7 @@ const Finanse=({db,who})=>{
       </div>
 
       <div style={{marginTop:10,display:'flex',gap:16,flexWrap:'wrap'}}>
-        <div style={{display:'flex',alignItems:'center',gap:7}}><input type="checkbox" id="cost-paid" checked={form.paid||false} onChange={e=>setForm(p=>({...p,paid:e.target.checked}))} style={{width:14,height:14,cursor:'pointer'}}/><label htmlFor="cost-paid" style={{fontSize:12,cursor:'pointer'}}>{costTab==='księgowe'?'Koszt rozliczony':'Koszt zapłacony'}</label></div>
+        <div style={{display:'flex',alignItems:'center',gap:7}}><input type="checkbox" id="cost-paid" checked={form.paid||false} onChange={e=>setForm(p=>({...p,paid:e.target.checked}))} style={{width:14,height:14,cursor:'pointer'}}/><label htmlFor="cost-paid" style={{fontSize:12,cursor:'pointer'}}>{costTab==='księgowe'?'Koszt rozliczony':'Koszt zapłacony'}</label>{form.paid&&<input data-testid="cost-paid-date-input" type="date" style={{...C.inp,width:'auto',marginLeft:8}} value={form.paid_date||''} onChange={e=>setForm(p=>({...p,paid_date:e.target.value}))} title="Data zapłaty"/>}</div>
         <div style={{display:'flex',alignItems:'center',gap:7}}><input type="checkbox" id="cost-ksef" checked={form.ksef||false} onChange={e=>setForm(p=>({...p,ksef:e.target.checked}))} style={{width:14,height:14,cursor:'pointer'}}/><label htmlFor="cost-ksef" style={{fontSize:12,cursor:'pointer'}}>Faktura w KSeF</label></div>
       </div>
 
@@ -15808,7 +15821,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r304</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r305</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
