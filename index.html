@@ -270,6 +270,16 @@ html[data-theme=dark] #root [style^="background: rgb(255, 248, 230)"]:not(.tm-pa
   }
   table tbody td.tm-hide-mobile{display:none!important}
 
+  /* Faktury wspólne: układ jak w aplikacji mamy (bez karty wgrywania, filtry w siatce) */
+  .sh-up{display:none!important}
+  .shf{display:grid!important;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px!important;align-items:stretch!important}
+  .shf > *{min-width:0}
+  .shf > button{min-height:44px;padding:0!important}
+  .shf > input[type=month]{width:100%!important;min-width:0!important;max-width:100%!important;text-align:center;min-height:44px;box-sizing:border-box}
+  .shf-chips{display:flex!important;grid-column:1/-1;gap:6px!important;overflow-x:auto;flex-wrap:nowrap!important;margin:0 -2px!important;padding:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .shf-chips::-webkit-scrollbar{display:none}
+  .shf-chips > button{flex:none;border-radius:99px!important;min-height:38px;padding:0 14px!important}
+  .shf > .shf-sel,.shf > .shf-q{grid-column:1/-1;width:100%!important;min-height:44px;box-sizing:border-box;border-radius:12px!important}
   /* Faktury wspólne: karta jak w aplikacji mamy — sprzedawca + kwota, data, przyciski */
   table[data-testid="sh-table"] tbody tr[data-testid="sh-row"]{display:grid!important;grid-template-columns:1fr auto auto;grid-template-areas:"sel amt exp" "date date date" "own own own" "st st act";column-gap:10px;row-gap:4px;padding:12px 14px!important;margin-bottom:10px!important}
   table[data-testid="sh-table"] tbody tr[data-testid="sh-row"] td{display:block!important;padding:0!important;border:0!important;margin:0!important;font-size:13px!important;font-weight:400!important;min-width:0}
@@ -10939,7 +10949,7 @@ const PayDayPicker=({value,onChange,testid})=>{
   const ownBtn=(s,o)=>{const on=s.owner===o;const col=o==='transport'?'#185FA5':'#B8730A';
     return<button data-testid={'sh-own-'+o} title={on?'Kliknij ponownie, aby odpiąć (nieprzypisana)':undefined} onClick={()=>setOwner(s,on?null:o)} style={{...C.btn,padding:'3px 9px',fontSize:11,fontWeight:on?700:500,...(on?{background:col,color:'#fff',borderColor:col}:{})}}>{SH_OWNERS[o]}</button>;};
   return<div data-testid="sh-root">
-    <div style={{...C.card,display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+    <div className="sh-up" style={{...C.card,display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
       <div style={{fontSize:15,fontWeight:700,flex:1,minWidth:200}}><i className="ti ti-files" style={{marginRight:6}}/>Faktury zakupowe — wspólne
         <div style={{fontSize:11,fontWeight:400,opacity:.65}}>Ta sama lista widoczna u {SH_OWNERS.transport} i {SH_OWNERS.obrot}. Przypisanie, status i usuwanie działają u obojga.</div></div>
       <label style={{...C.btnP,cursor:busy?'default':'pointer',position:'relative',overflow:'hidden',opacity:busy?.6:1}}>{busy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> Wczytywanie...</>:<><i className="ti ti-upload"/> Wgraj pliki (CSV / XML / ZIP)</>}
@@ -10961,16 +10971,16 @@ const PayDayPicker=({value,onChange,testid})=>{
     {err&&<div data-testid="sh-err" style={{...C.card,borderColor:'#E5484D',color:'#E5484D',fontSize:12}}>{err}</div>}
     {msg&&<div style={{...C.card,fontSize:12,color:'#3FB27F'}}>{msg}</div>}
     <div style={C.card}>
-      <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:10}}>
+      <div className="shf" style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:10}}>
         <button style={{...C.btn,padding:'8px 12px'}} onClick={()=>shiftMonth(-1)}><i className="ti ti-chevron-left"/></button>
         <input data-testid="sh-month" type="month" style={{...C.inp,width:170,fontWeight:700}} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/>
         <button style={{...C.btn,padding:'8px 12px'}} onClick={()=>shiftMonth(1)}><i className="ti ti-chevron-right"/></button>
-        <div style={{display:'flex',gap:5,flexWrap:'wrap',marginLeft:6}}>
+        <div className="shf-chips" style={{display:'flex',gap:5,flexWrap:'wrap',marginLeft:6}}>
           {[['','Wszystkie',cnt.all],['none','Nieprzypisane',cnt.none],['transport',SH_OWNERS.transport,cnt.transport],['obrot',SH_OWNERS.obrot,cnt.obrot]].map(([k,l,n])=>
             <button key={k} data-testid={'sh-f-'+(k||'all')} style={{...C.btn,...(fOwner===k?{background:'#F2F4F7',color:'#0F1A24',fontWeight:700}:{}),...(k==='none'&&n>0?{borderColor:'#E0A030'}:{})}} onClick={()=>setFOwner(k)}>{l} <b>{n}</b></button>)}
         </div>
-        <select style={{...C.inp,width:150}} value={fPaid} onChange={e=>setFPaid(e.target.value)}><option value="">Status: wszystkie</option><option value="paid">Zapłacone</option><option value="unpaid">Niezapłacone</option></select>
-        <input style={{...C.inp,width:190}} placeholder="Szukaj: sprzedawca, numer…" value={q} onChange={e=>setQ(e.target.value)}/>
+        <select className="shf-sel" style={{...C.inp,width:150}} value={fPaid} onChange={e=>setFPaid(e.target.value)}><option value="">Status: wszystkie</option><option value="paid">Zapłacone</option><option value="unpaid">Niezapłacone</option></select>
+        <input className="shf-q" style={{...C.inp,width:190}} placeholder="Szukaj: sprzedawca, numer…" value={q} onChange={e=>setQ(e.target.value)}/>
       </div>
       {payDay&&<div data-testid="sh-pay-banner" style={{padding:'8px 12px',margin:'0 0 10px',borderRadius:8,border:'1px solid #0E7C66',background:'rgba(14,124,102,.08)',fontSize:12,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><i className="ti ti-cash"/><span>Do zapłacenia w dniu <b>{payDmy(payDay)}</b> — niezapłacone faktury z tym terminem płatności (z wszystkich miesięcy).</span><button style={{...C.btn,marginLeft:'auto'}} onClick={()=>setPayDay('')}>Pokaż wszystkie</button></div>}
       {list===null&&!err&&<div style={{fontSize:12,opacity:.6,padding:10}}>Ładuję wspólną listę…</div>}
@@ -15914,7 +15924,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r317</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r318</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>

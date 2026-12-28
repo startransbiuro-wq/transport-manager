@@ -72,3 +72,5 @@ Dociąganie KSeF (r313): `ksef_cron.sql` odpala funkcję CO MINUTĘ z `{"auto":t
 Telefon (r314): Faktury wspólne (`table[data-testid="sh-table"]`) na telefonie to karta jak w aplikacji mamy (sprzedawca + kwota, data, przyciski; r315 — siatka CSS, wyjątek od globalnego stylu kart). Aplikacja mamy (repo `pojemniki`): Zamówienia na telefonie (≤600 px) — kompaktowy nagłówek z ikonami, pływający „+”, pionowe nazwy klientów, niskie wiersze, a zmiana ilości w dolnym panelu `#osheet` (−/+, +5, +10, Wyzeruj); komputer bez zmian.
 
 Ruchomy przycisk menu na telefonie (r316, obie aplikacje): okrągły przycisk ☰ można przeciągnąć w dowolne miejsce, położenie w localStorage (`tm.fabpos` / `pojemniki.fabpos`); zwykłe dotknięcie otwiera menu.
+
+Faktury wspólne na telefonie (r318): układ jak w aplikacji mamy — karta z przyciskami Wgraj/Pobierz z KSeF/Zapłać (`.sh-up`) jest UKRYTA na telefonie (tak samo u mamy), filtry w siatce `.shf` (miesiąc, chipy przewijane, status i szukaj na całą szerokość).
