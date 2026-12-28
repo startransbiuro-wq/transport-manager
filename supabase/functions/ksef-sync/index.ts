@@ -145,7 +145,7 @@ const isoNow = () => new Date().toISOString();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // deno-lint-ignore no-explicit-any
-async function syncAccount(acc: Account, existing: any[], opts: { since?: string; maxXml: number; startDays: number; dry: boolean }) {
+async function syncAccount(acc: Account, existing: any[], opts: { since?: string; month?: string; maxXml: number; startDays: number; dry: boolean }) {
   const env = (Deno.env.get("KSEF_ENV") || "PROD").toUpperCase();
   const base = Deno.env.get("KSEF_BASE_URL");
   // deno-lint-ignore no-explicit-any
@@ -159,6 +159,20 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
   const stId = `cursor:${acc.nip}`;
   const st = (await getState(stId)) ?? {};
   let from: string = opts.since ? `${opts.since}T00:00:00.000Z` : st.from ?? new Date(Date.now() - opts.startDays * 864e5).toISOString();
+  // tryb miesiąca: faktury z datą wystawienia w danym miesiącu (kursor nietknięty); zakres rozszerzony o dzień i przycięty po issueDate
+  let monthFrom = "", monthTo = "";
+  if (opts.month) {
+    const [yy, mm] = opts.month.split("-").map(Number);
+    monthFrom = new Date(Date.UTC(yy, mm - 1, 1) - 864e5).toISOString();
+    monthTo = new Date(Date.UTC(yy, mm, 1) + 864e5).toISOString();
+    from = monthFrom;
+  }
+  const filters = () => ({
+    subjectType: "Subject2",
+    dateRange: opts.month
+      ? { dateType: "Issue", from: monthFrom, to: monthTo }
+      : { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true },
+  });
   const res = { nip: acc.nip, label: acc.label ?? acc.nip, added: 0, enriched: 0, skipped: 0, pending: 0, errors: [] as string[], from };
   let xmlLeft = opts.maxXml, stop = false, lastDate: string | null = null, hwm: string | undefined;
 
@@ -172,8 +186,7 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
       let page: any;
       try {
         page = await client.invoices.queryInvoiceMetadata(
-          { subjectType: "Subject2", dateRange: { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true } },
-          offset, 100, "Asc");
+          filters(), offset, 100, "Asc");
       } catch (e) {
         // przy 400 pytamy KSeF bezpośrednio, żeby zobaczyć surową przyczynę (biblioteka potrafi ją zgubić)
         let raw = "";
@@ -184,7 +197,7 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
             const rr = await fetch(`${rb}/v2/invoices/query/metadata?pageOffset=${offset}&pageSize=100&sortOrder=Asc`, {
               method: "POST",
               headers: { "Content-Type": "application/json", Authorization: `Bearer ${client.authManager?.getAccessToken?.() ?? ""}` },
-              body: JSON.stringify({ subjectType: "Subject2", dateRange: { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true } }),
+              body: JSON.stringify(filters()),
             });
             raw = ` | KSeF HTTP ${rr.status}: ${(await rr.text()).slice(0, 600)}`;
           } catch (e2) { raw = ` | bezpośrednie zapytanie nie wyszło: ${String((e2 as Error).message ?? e2)}`; }
@@ -195,6 +208,7 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
       truncated = !!page.isTruncated;
       const list = page.invoices ?? [];
       for (const m of list) {
+        if (opts.month && !String(m.issueDate ?? "").startsWith(opts.month)) continue;   // poza wybranym miesiącem
         any = true; last = m.permanentStorageDate ?? last;
         const kn = String(m.ksefNumber || "").toUpperCase();
         if (byKsef.has(kn)) { res.skipped++; lastDate = m.permanentStorageDate ?? lastDate; continue; }
@@ -237,11 +251,11 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
       offset += 1; // pageOffset w KSeF = numer strony (0,1,2…), nie liczba pominiętych faktur
     }
     if (stop) break;
-    if (truncated && last && last !== from) { from = last; continue; }   // kolejne okno (tylko gdy jest postęp)
+    if (!opts.month && truncated && last && last !== from) { from = last; continue; }   // kolejne okno (tylko gdy jest postęp)
     break;
   }
   // kursor: po komplecie → HWM; przy przerwie → ostatnia przetworzona faktura (duplikaty i tak są pomijane)
-  if (!opts.dry) {
+  if (!opts.dry && !opts.month) {
     const next = stop ? (lastDate ?? res.from) : (hwm ?? lastDate ?? from);
     await setState(stId, { from: next, at: isoNow() });
   }
@@ -281,7 +295,7 @@ Deno.serve(async (req) => {
     const existing = await sbGet("shared_invoices?select=id,data&limit=10000");
     for (const acc of accounts) {
       try {
-        const r = await syncAccount(acc, existing, { since: body.since, maxXml, startDays, dry: !!body.dry });
+        const r = await syncAccount(acc, existing, { since: body.since, month: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.month ?? "")) ? String(body.month) : undefined, maxXml, startDays, dry: !!body.dry });
         out.accounts.push(r); out.added += r.added; out.enriched += r.enriched; out.pending += r.pending;
         r.errors.forEach((e) => out.errors.push(`${r.label}: ${e}`));
       } catch (e) {

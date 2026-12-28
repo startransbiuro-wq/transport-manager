@@ -10769,12 +10769,12 @@ const SharedInvoices=({db,who})=>{
   const [imp,setImp]=useState(null);const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');
   const [ks,setKs]=useState(null);const [ksBusy,setKsBusy]=useState(false);const [ksMsg,setKsMsg]=useState('');
   const ksAuto=useRef(false);
-  const ksSync=useCallback(async(force)=>{
+  const ksSync=useCallback(async(force,mo)=>{
     setKsBusy(true);setKsMsg('');
-    try{const j=await ksRun(force?{force:true}:{});
+    try{const j=await ksRun(force?(mo?{force:true,month:mo}:{force:true}):{});
       if(j.skipped){setKsMsg(j.skipped==='running'?'Synchronizacja z KSeF już trwa.':'');}
       else if(j.error){setKsMsg(j.error);}
-      else{setKsMsg(j.errors&&j.errors.length?('KSeF: '+j.errors[0]):('KSeF: '+(j.added?('dodano '+j.added+' nowych faktur'):'brak nowych faktur')+(j.enriched?(', uzupełniono '+j.enriched):'')+(j.pending?(' — jeszcze '+j.pending+' do pobrania, kliknij ponownie za chwilę'):'')+'.'));}
+      else{setKsMsg(j.errors&&j.errors.length?('KSeF: '+j.errors[0]):('KSeF'+(mo?' ('+mo+')':'')+': '+(j.added?('dodano '+j.added+' nowych faktur'):'brak nowych faktur')+(j.enriched?(', uzupełniono '+j.enriched):'')+(j.pending?(' — jeszcze '+j.pending+' do pobrania, kliknij ponownie za chwilę'):'')+'.'));}
       setKs(await ksStatus());await reload();
     }catch(e){setKsMsg(e.message||'Błąd synchronizacji z KSeF');}
     setKsBusy(false);
@@ -10867,7 +10867,7 @@ const SharedInvoices=({db,who})=>{
         <div style={{fontSize:11,fontWeight:400,opacity:.65}}>Ta sama lista widoczna u {SH_OWNERS.transport} i {SH_OWNERS.obrot}. Przypisanie, status i usuwanie działają u obojga.</div></div>
       <label style={{...C.btnP,cursor:busy?'default':'pointer',position:'relative',overflow:'hidden',opacity:busy?.6:1}}>{busy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> Wczytywanie...</>:<><i className="ti ti-upload"/> Wgraj pliki (CSV / XML / ZIP)</>}
         <input data-testid="sh-upload" type="file" multiple accept=".csv,.xml,.zip,text/csv,text/xml,application/xml,application/zip,application/x-zip-compressed" onChange={readFiles} disabled={busy} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
-      {SH_ME==='transport'&&ks&&!ks.missing&&<button data-testid="sh-ksef" style={{...C.btnP,background:'#0E7C66'}} disabled={ksBusy} onClick={()=>ksSync(true)} title="Pobierz teraz nowe faktury zakupowe z KSeF">{ksBusy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> KSeF…</>:<><i className="ti ti-cloud-download"/> Pobierz z KSeF</>}</button>}
+      {SH_ME==='transport'&&ks&&!ks.missing&&<button data-testid="sh-ksef" style={{...C.btnP,background:'#0E7C66'}} disabled={ksBusy} onClick={()=>ksSync(true,month)} title={"Pobierz z KSeF faktury zakupowe wystawione w miesiącu: "+month+" (zmień miesiąc strzałkami na liście)"}>{ksBusy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> KSeF…</>:<><i className="ti ti-cloud-download"/> Pobierz z KSeF ({month})</>}</button>}
       <button style={C.btn} onClick={reload} title="Odśwież"><i className={'ti ti-refresh'+(loading?' tm-spin':'')}/></button>
     </div>
     {SH_ME==='transport'&&(ks&&!ks.missing)&&<div data-testid="sh-ksef-status" style={{fontSize:11,margin:'-4px 4px 8px',opacity:.85,color:ks.ok===false?'#E5484D':undefined}}><i className="ti ti-cloud-check"/> KSeF: {ks.at?('ostatnia synchronizacja '+ksWhen(ks.at)+(ks.ok===false?' — BŁĄD: '+((ks.errors&&ks.errors[0])||'nieznany'):(ks.added?' · dodano '+ks.added:''))):'jeszcze nie uruchomiono'}{ksMsg&&<span data-testid="sh-ksef-msg" style={{marginLeft:8,color:'#3FB27F'}}>{ksMsg}</span>}</div>}
@@ -15778,7 +15778,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r300</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r301</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
