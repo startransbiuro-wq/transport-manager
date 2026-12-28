@@ -270,6 +270,18 @@ html[data-theme=dark] #root [style^="background: rgb(255, 248, 230)"]:not(.tm-pa
   }
   table tbody td.tm-hide-mobile{display:none!important}
 
+  /* Faktury wspólne: zwykła tabela (przewijana w bok) jak w aplikacji mamy, nie karty */
+  table[data-testid="sh-table"]{width:max-content!important;min-width:100%}
+  table[data-testid="sh-table"] thead{display:table-header-group!important}
+  table[data-testid="sh-table"] tbody tr{display:table-row!important;background:transparent;border-radius:0!important;margin:0!important;padding:0!important;box-shadow:none;border:0;overflow:visible}
+  table[data-testid="sh-table"] tbody td{display:table-cell!important;padding:6px 8px!important;font-size:12px!important;border-bottom:1px solid var(--td-bd)!important;white-space:nowrap;vertical-align:middle;line-height:1.3}
+  table[data-testid="sh-table"] tbody td:first-child{font-size:12px!important;font-weight:inherit!important;padding-bottom:6px!important}
+  table[data-testid="sh-table"] tbody td:last-child{justify-content:initial!important;border-top:0;margin-top:0;padding-top:6px!important}
+  table[data-testid="sh-table"] tbody td[data-label]:before{display:none}
+  table[data-testid="sh-table"] button{min-height:0;font-size:12px!important}
+  table[data-testid="sh-table"] td:nth-child(3){white-space:normal;min-width:150px;max-width:200px}
+  table[data-testid="sh-table"] tfoot td{font-size:12px!important;display:table-cell!important}
+
   /* BADGES inline */
   span[style*="borderRadius:20"]{font-size:11px!important;padding:3px 8px!important}
 }
@@ -15885,7 +15897,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r313</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r314</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
