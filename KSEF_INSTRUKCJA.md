@@ -24,6 +24,7 @@ Aplikacja mamy („Obrót pojemników”) czyta tę samą listę, więc nowe fak
    - (opcjonalnie, przed pierwszym uruchomieniem) `KSEF_START_DAYS` = `60` — ile dni wstecz pobrać za pierwszym razem (domyślnie 14).
 
 ## 3. Użycie
+- **Co godzinę, samo (r302):** uruchom raz plik `ksef_cron.sql` w SQL Editorze — pobiera nowe faktury zakupowe o :07 każdej godziny (kursor, bez klikania). Ręczny przycisk działa dalej; przy wybranym miesiącu sam wznawia kolejne partie co ~minutę, aż zabraknie faktur (przycisk „Zatrzymaj” przerywa).
 - **Wybór miesiąca (r301):** przycisk „Pobierz z KSeF (RRRR-MM)” pobiera faktury zakupowe *wystawione* w miesiącu wybranym strzałkami na liście (domyślnie bieżący; poprzedni — strzałka wstecz). Kolejne kliknięcia dobierają resztę (limit 14 na uruchomienie). Tryb miesiąca nie rusza kursora automatycznego pobierania.
 - W aplikacji: **Faktury wspólne → „Pobierz z KSeF”**. Pod nagłówkiem jest status ostatniej synchronizacji (data, ile dodano, ewentualny błąd).
 - Przy wejściu na tę zakładkę aplikacja sama odświeża dane z KSeF, jeśli ostatnia synchronizacja jest starsza niż 10 minut.

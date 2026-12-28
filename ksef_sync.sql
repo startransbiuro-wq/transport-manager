@@ -17,7 +17,7 @@ create policy "anon read ksef_status" on public.ksef_state for select to anon us
 -- create extension if not exists pg_net;
 -- select cron.schedule('ksef-sync', '*/30 * * * *', $$
 --   select net.http_post(
---     url := 'https://kykwfzjpkhrmsiovxlae.supabase.co/functions/v1/ksef-sync',
+--     url := 'https://kykwfzjpkhrmsiovxlae.supabase.co/functions/v1/smart-function',
 --     headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer <TU WKLEJ KLUCZ ANON Z APLIKACJI>'),
 --     body := '{}'::jsonb);
 -- $$);
