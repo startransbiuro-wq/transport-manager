@@ -78,3 +78,5 @@ Faktury wspólne na telefonie (r318): układ jak w aplikacji mamy — karta z pr
 Szczegóły faktury wspólnej na telefonie (r319): pozycje to zwarte bloki (nazwa, ilość/netto/VAT/brutto) bez przewijania w bok.
 
 Zamówienia u mamy na telefonie (r320): filtry/nagłówek zwijane strzałką (`ofold` w localStorage), bez wiersza „Waga ok.” (tfoot) i bez napisu „Zamówienia”; tabela zajmuje cały ekran. Komputer bez zmian.
+
+Faktury wspólne, telefon (r321, obie aplikacje): literka właściciela T/D (`.own-ltr`) przy sprzedawcy; u mamy jedna strzałka na karcie rozwija szczegóły i pozycje (`mc-tg` synchronizuje `SH.open`).
