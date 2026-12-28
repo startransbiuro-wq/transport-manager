@@ -10747,6 +10747,13 @@ const useSharedSync=(list,costs,setCosts,who,costsReady)=>{
       shUpdate(s._id,()=>({paid:!!c.paid,paid_date:c.paid?(c.paid_date||today()):'',paid_by:who||''})).catch(()=>{pushed.current.delete(k);});});
   },[list,costs,costsReady]);
 };
+// --- KSeF: funkcja Supabase `ksef-sync` pobiera faktury zakupowe i dopisuje je do tej samej listy (r299) ---
+const KS_FN=SB_URL+'/functions/v1/ksef-sync';
+const ksStatus=async()=>{try{const r=await fetch(`${SB_URL}/rest/v1/ksef_state?id=eq.status&select=data`,{headers:SB_HEADERS,cache:'no-store'});if(!r.ok)return{missing:true};const j=await r.json();return j[0]?j[0].data:{};}catch(e){return null;}};
+const ksRun=async(body)=>{const r=await fetch(KS_FN,{method:'POST',headers:SB_HEADERS,body:JSON.stringify(body||{})});
+  if(r.status===404)throw new Error('Funkcja KSeF nie jest jeszcze wdrożona w Supabase (instrukcja: KSEF_INSTRUKCJA.md).');
+  const j=await r.json().catch(()=>({}));if(!r.ok&&!j.error)throw new Error('HTTP '+r.status);return j;};
+const ksWhen=iso=>{if(!iso)return '';const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('pl-PL',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});};
 const shMoney=v=>{const n=parseFloat(String(v==null?'':v).replace(/\s/g,'').replace(',','.'));return isNaN(n)?'':n.toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2});};
 const SharedInvoices=({db,who})=>{
   const [costs,setCosts]=db.costs;
@@ -10760,6 +10767,23 @@ const SharedInvoices=({db,who})=>{
   const [sel,setSel]=useState([]);
   const [openR,setOpenR]=useState([]);
   const [imp,setImp]=useState(null);const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');
+  const [ks,setKs]=useState(null);const [ksBusy,setKsBusy]=useState(false);const [ksMsg,setKsMsg]=useState('');
+  const ksAuto=useRef(false);
+  const ksSync=useCallback(async(force)=>{
+    setKsBusy(true);setKsMsg('');
+    try{const j=await ksRun(force?{force:true}:{});
+      if(j.skipped){setKsMsg(j.skipped==='running'?'Synchronizacja z KSeF już trwa.':'');}
+      else if(j.error){setKsMsg(j.error);}
+      else{setKsMsg(j.errors&&j.errors.length?('KSeF: '+j.errors[0]):('KSeF: '+(j.added?('dodano '+j.added+' nowych faktur'):'brak nowych faktur')+(j.enriched?(', uzupełniono '+j.enriched):'')+(j.pending?(' — jeszcze '+j.pending+' do pobrania, kliknij ponownie za chwilę'):'')+'.'));}
+      setKs(await ksStatus());await reload();
+    }catch(e){setKsMsg(e.message||'Błąd synchronizacji z KSeF');}
+    setKsBusy(false);
+  },[reload]);
+  useEffect(()=>{if(SH_ME!=='transport')return;let off=false;
+    (async()=>{const st=await ksStatus();if(off)return;setKs(st);
+      // przy wejściu na zakładkę: jeśli ostatnia synchronizacja jest starsza niż 10 min — odśwież w tle (funkcja sama pilnuje limitów)
+      if(st&&st.at&&!ksAuto.current&&Date.now()-Date.parse(st.at)>10*60e3){ksAuto.current=true;ksSync(false);}})();
+    return()=>{off=true;};},[]);
   const live=(list||[]).filter(s=>!s.deleted);
   const inMonth=live.filter(s=>(s.date||'').startsWith(month));
   const cnt={all:inMonth.length,none:inMonth.filter(s=>!s.owner).length,transport:inMonth.filter(s=>s.owner==='transport').length,obrot:inMonth.filter(s=>s.owner==='obrot').length};
@@ -10843,8 +10867,10 @@ const SharedInvoices=({db,who})=>{
         <div style={{fontSize:11,fontWeight:400,opacity:.65}}>Ta sama lista widoczna u {SH_OWNERS.transport} i {SH_OWNERS.obrot}. Przypisanie, status i usuwanie działają u obojga.</div></div>
       <label style={{...C.btnP,cursor:busy?'default':'pointer',position:'relative',overflow:'hidden',opacity:busy?.6:1}}>{busy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> Wczytywanie...</>:<><i className="ti ti-upload"/> Wgraj pliki (CSV / XML / ZIP)</>}
         <input data-testid="sh-upload" type="file" multiple accept=".csv,.xml,.zip,text/csv,text/xml,application/xml,application/zip,application/x-zip-compressed" onChange={readFiles} disabled={busy} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
+      {SH_ME==='transport'&&ks&&!ks.missing&&<button data-testid="sh-ksef" style={{...C.btnP,background:'#0E7C66'}} disabled={ksBusy} onClick={()=>ksSync(true)} title="Pobierz teraz nowe faktury zakupowe z KSeF">{ksBusy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> KSeF…</>:<><i className="ti ti-cloud-download"/> Pobierz z KSeF</>}</button>}
       <button style={C.btn} onClick={reload} title="Odśwież"><i className={'ti ti-refresh'+(loading?' tm-spin':'')}/></button>
     </div>
+    {SH_ME==='transport'&&(ks&&!ks.missing)&&<div data-testid="sh-ksef-status" style={{fontSize:11,margin:'-4px 4px 8px',opacity:.85,color:ks.ok===false?'#E5484D':undefined}}><i className="ti ti-cloud-check"/> KSeF: {ks.at?('ostatnia synchronizacja '+ksWhen(ks.at)+(ks.ok===false?' — BŁĄD: '+((ks.errors&&ks.errors[0])||'nieznany'):(ks.added?' · dodano '+ks.added:''))):'jeszcze nie uruchomiono'}{ksMsg&&<span data-testid="sh-ksef-msg" style={{marginLeft:8,color:'#3FB27F'}}>{ksMsg}</span>}</div>}
     {selRows.length>0&&<div data-testid="sh-bulk" style={{...C.card,display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',borderColor:'#185FA5'}}>
       <b style={{fontSize:13}}>Zaznaczono: {selRows.length}</b>
       <span style={{fontSize:11,opacity:.7}}>Przypisz wszystkie do:</span>
@@ -15752,7 +15778,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-25-r298</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r299</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
