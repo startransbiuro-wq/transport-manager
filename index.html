@@ -10740,7 +10740,7 @@ const useSharedSync=(list,costs,setCosts,who,costsReady)=>{
     const byId=new Map(list.map(s=>[s._id,s]));
     const toAdd=[],link={},drop=new Set(),push=[];
     for(const s of list){
-      if(s.deleted||s.owner!==SH_ME)continue;
+      if(s.deleted||s.struck||s.owner!==SH_ME)continue;
       const linked=costs.find(c=>c.shared_id===s._id);
       if(linked){if(!!linked.paid!==!!s.paid)push.push({s,c:linked});continue;}
       if(made.current.has(s._id))continue;
@@ -10749,7 +10749,7 @@ const useSharedSync=(list,costs,setCosts,who,costsReady)=>{
       if(dup){link[dup.id]={shared_id:s._id,...(!dup.ksef_manual&&(s.ksef||s.ksef_number||s.ksef_auto)?{ksef:true,...(!dup.ksef_number&&s.ksef_number?{ksef_number:s.ksef_number}:{})}:{})};if(!!dup.paid!==!!s.paid)push.push({s,c:dup});}
       else toAdd.push(shCostFrom(s));
     }
-    costs.forEach(c=>{if(!c.shared_id)return;const s=byId.get(c.shared_id);if(s&&(s.deleted||s.owner!==SH_ME))drop.add(c.id);});
+    costs.forEach(c=>{if(!c.shared_id)return;const s=byId.get(c.shared_id);if(s&&(s.deleted||s.struck||s.owner!==SH_ME))drop.add(c.id);});
     if(toAdd.length||drop.size||Object.keys(link).length)
       setCosts(p=>[...p.filter(c=>!drop.has(c.id)).map(c=>link[c.id]?{...c,...link[c.id]}:c),...toAdd]);
     push.forEach(({s,c})=>{const k=s._id+':'+(!!c.paid);if(pushed.current.has(k))return;pushed.current.add(k);pushed.current.delete(s._id+':'+(!c.paid));
@@ -10812,7 +10812,10 @@ const SharedInvoices=({db,who})=>{
     if(fOwner==='none'&&s.owner)return false;if(fOwner&&fOwner!=='none'&&s.owner!==fOwner)return false;
     if(fPaid==='paid'&&!s.paid)return false;if(fPaid==='unpaid'&&s.paid)return false;
     if(q){const t=q.toLowerCase();if(!(s.seller||'').toLowerCase().includes(t)&&!(s.invoice_number||'').toLowerCase().includes(t)&&!(s.description||'').toLowerCase().includes(t))return false;}
-    return true;}).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.seller||'').localeCompare(String(b.seller||'')));
+    return true;}).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b._at||'').localeCompare(String(a._at||''))*-1||String(a.seller||'').localeCompare(String(b.seller||'')));
+  // podsumowanie widocznych faktur (bez skreślonych), osobno dla każdej waluty
+  const sums=(()=>{const m={};let n=0,skipped=0;rows.forEach(s=>{if(s.struck){skipped++;return;}n++;const c=(s.currency||'PLN');const o=m[c]=m[c]||{net:0,gross:0};o.net+=parseFloat(s.amount_net)||0;o.gross+=parseFloat(s.amount_gross)||0;});return{m,n,skipped};})();
+  const strikeToggle=async s=>{const on=!s.struck;patchLocal(s._id,{struck:on});try{await shUpdate(s._id,()=>({struck:on,struck_by:on?(who||''):'',struck_at:on?new Date().toISOString():''}));}catch(e){patchLocal(s._id,{struck:!on});alert('Nie udało się zapisać: '+(e.message||'błąd'));}};
   // podpowiedź właściciela: wcześniejsze faktury tego samego sprzedawcy, wszystkie przypisane tak samo
   const hint=useMemo(()=>{const m={};live.forEach(s=>{if(!s.owner)return;const k=(onlyDigits(s.seller_nip)||normSeller(s.seller));if(!k)return;(m[k]=m[k]||new Set()).add(s.owner);});return s=>{const k=(onlyDigits(s.seller_nip)||normSeller(s.seller));const o=k&&m[k];return o&&o.size===1?[...o][0]:null;};},[list]);
   const patchLocal=(id,p)=>setList(l=>(l||[]).map(s=>s._id===id?{...s,...p}:s));
@@ -10920,7 +10923,7 @@ const SharedInvoices=({db,who})=>{
       {list!==null&&rows.length===0&&<div style={{fontSize:12,opacity:.6,padding:14,textAlign:'center'}}>{inMonth.length===0?'Brak faktur w tym miesiącu. Wgraj pliki z Skanie.':'Brak faktur dla wybranych filtrów.'}</div>}
       {rows.length>0&&<div style={{overflowX:'auto'}}><table data-testid="sh-table" style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
         <thead><tr><th style={C.th}><input data-testid="sh-selall" type="checkbox" checked={allSel} onChange={()=>setSel(allSel?[]:rows.map(s=>s._id))}/></th>{['Data','Sprzedawca','Nr faktury','Netto','Brutto','Właściciel','Status','Dodał',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;const isOpen=openR.includes(s._id);return<React.Fragment key={s._id}><tr data-testid="sh-row" data-owner={s.owner||''} style={sel.includes(s._id)?{background:'rgba(24,95,165,.18)'}:!s.owner?{background:'rgba(224,160,48,.10)'}:null}>
+        <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;const isOpen=openR.includes(s._id);return<React.Fragment key={s._id}><tr data-testid="sh-row" data-owner={s.owner||''} data-struck={s.struck?'1':''} onClick={e=>{if(e.target.closest('button,input,a,select,label,textarea'))return;setOpenR(a=>a.includes(s._id)?a.filter(x=>x!==s._id):[...a,s._id]);}} style={{cursor:'pointer',...(sel.includes(s._id)?{background:'rgba(24,95,165,.18)'}:!s.owner?{background:'rgba(224,160,48,.10)'}:{}),...(s.struck?{opacity:.5,textDecoration:'line-through'}:{})}}>
           <td style={{...C.td,whiteSpace:'nowrap'}}><input data-testid="sh-sel" type="checkbox" checked={sel.includes(s._id)} onChange={()=>toggleSel(s._id)}/><button data-testid="sh-expand" title={isOpen?'Zwiń pozycje':'Pokaż pozycje faktury'} onClick={()=>setOpenR(a=>a.includes(s._id)?a.filter(x=>x!==s._id):[...a,s._id])} style={{...C.btn,padding:'1px 5px',border:'none',background:'transparent',marginLeft:2}}><i className={'ti '+(isOpen?'ti-chevron-up':'ti-chevron-down')}/></button></td>
           <td style={C.td}>{s.date||'–'}</td>
           <td style={{...C.td,fontWeight:500,maxWidth:230}}>{s.seller||'–'}{s.ksef_number&&<span style={{...bdg('blue'),fontSize:8,marginLeft:5}}>KSeF</span>}</td>
@@ -10931,7 +10934,7 @@ const SharedInvoices=({db,who})=>{
             {h&&<button data-testid="sh-hint" title="Wcześniej ten sprzedawca był przypisany tak samo — kliknij, aby przypisać" onClick={()=>setOwner(s,h)} style={{...C.btn,padding:'2px 7px',fontSize:10,opacity:.8,borderStyle:'dashed'}}>podpowiedź: {SH_OWNERS[h]}</button>}</div></td>
           <td style={C.td}>{!s.owner?<span style={{fontSize:10,opacity:.5}}>—</span>:<span data-testid="sh-status" style={bdg(s.paid?'green':'red')}>{s.paid?'Zapłacona'+(s.paid_date?' '+s.paid_date:''):'Niezapłacona'}</span>}</td>
           <td style={{...C.td,fontSize:10,opacity:.7}}>{s.uploaded_by||'–'}</td>
-          <td style={C.td}>{s.ksef_auto?<span data-testid="sh-locked" title="Faktura pobrana automatycznie z KSeF — zostaje na liście na stałe" style={{opacity:.5,padding:'2px 6px'}}><i className="ti ti-lock"/></span>:<button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button>}</td>
+          <td style={{...C.td,whiteSpace:'nowrap',textDecoration:'none'}}><button data-testid="sh-strike" title={s.struck?'Przywróć fakturę (znów liczona w podsumowaniu)':'Skreśl — faktura nie jest księgowana i nie liczy się w podsumowaniu'} onClick={()=>strikeToggle(s)} style={{...C.btn,padding:'2px 6px',marginRight:4,fontSize:10}}>{s.struck?'Przywróć':'Skreśl'}</button>{s.ksef_auto?<span data-testid="sh-locked" title="Faktura pobrana automatycznie z KSeF — zostaje na liście na stałe" style={{opacity:.5,padding:'2px 6px'}}><i className="ti ti-lock"/></span>:<button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button>}</td>
         </tr>{isOpen&&<tr data-testid="sh-details"><td colSpan={10} style={{...C.td,background:'rgba(127,127,127,0.07)',padding:'8px 14px 12px 34px'}}>
           {s.items&&s.items.length>0?<table style={{width:'100%',borderCollapse:'collapse',fontSize:11}}>
             <thead><tr>{['Lp.','Pozycja','Ilość','Cena netto','Netto','VAT','Brutto'].map(t=><th key={t} style={{...C.th,fontSize:10,padding:'3px 8px'}}>{t}</th>)}</tr></thead>
@@ -10949,7 +10952,10 @@ const SharedInvoices=({db,who})=>{
             {s.seller_nip&&<span>NIP sprzedawcy: {s.seller_nip}</span>}
             {s.sale_date&&<span>Data sprzedaży: {s.sale_date}</span>}
             {s.due_date&&<span>Termin płatności: {s.due_date}</span>}
-          </div></td></tr>}</React.Fragment>;})}</tbody></table></div>}
+          </div></td></tr>}</React.Fragment>;})}</tbody>
+        <tfoot><tr data-testid="sh-sum"><td style={{...C.td,fontWeight:700}} colSpan={4}>Razem: {sums.n} {sums.n===1?'faktura':'faktur'}{sums.skipped>0&&<span style={{fontWeight:400,opacity:.6}}> (pominięto skreślone: {sums.skipped})</span>}</td>
+          <td style={{...C.td,textAlign:'right',fontWeight:700,whiteSpace:'nowrap'}} data-testid="sh-sum-net">{Object.entries(sums.m).map(([c,o])=><div key={c}>{shMoney(o.net)} {c==='PLN'?'zł':c}</div>)}</td>
+          <td style={{...C.td,textAlign:'right',fontWeight:700,whiteSpace:'nowrap'}} data-testid="sh-sum-gross">{Object.entries(sums.m).map(([c,o])=><div key={c}>{shMoney(o.gross)} {c==='PLN'?'zł':c}</div>)}</td><td style={C.td} colSpan={4}/></tr></tfoot></table></div>}
       <div style={{fontSize:10,opacity:.55,marginTop:8}}>Status zapłaty ustawiasz w swoim pulpicie (Finanse → Koszty). Tutaj jest tylko podgląd.</div>
     </div>
     {imp&&<Modal title="Import do wspólnej listy" onClose={()=>setImp(null)}>
@@ -11317,7 +11323,7 @@ const Finanse=({db,who})=>{
         </div>;})()}
       <table style={{width:'100%',borderCollapse:'collapse'}}>
         <thead><tr><th style={{...C.th,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel-all" title="Zaznacz / odznacz wszystkie widoczne" checked={monthCosts.length>0&&monthCosts.every(c=>rowSel[c.id])} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};monthCosts.forEach(c=>{if(on)n[c.id]=true;else delete n[c.id];});return n;});}}/></th>{['','Data','Sprzedawca','Nr faktury','Netto','Brutto',costTab==='księgowe'?'Rozliczenie':'Płatność','Księgowy','PDF',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
-        <tbody>{monthCosts.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(c=>(<React.Fragment key={c.id}><tr style={rowSel[c.id]?{background:'rgba(24,95,165,0.10)'}:undefined}>
+        <tbody>{monthCosts.sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.created_at||'').localeCompare(a.created_at||'')).map(c=>(<React.Fragment key={c.id}><tr data-testid="cost-row" onClick={e=>{if(e.target.closest('button,input,a,select,label,textarea'))return;if((c.items&&c.items.length>0)||c.ksef_number||c.description)toggleRow(c.id);}} style={{cursor:((c.items&&c.items.length>0)||c.ksef_number||c.description)?'pointer':undefined,...(rowSel[c.id]?{background:'rgba(24,95,165,0.10)'}:{})}}>
           <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel" checked={!!rowSel[c.id]} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};if(on)n[c.id]=true;else delete n[c.id];return n;});}}/></td>
           <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}>{(c.items&&c.items.length>0)||c.ksef_number||c.description?<button data-testid="cost-expand" onClick={()=>toggleRow(c.id)} title={openRows.has(c.id)?'Zwiń pozycje':'Pokaż pozycje faktury'} style={{...C.btn,padding:'1px 5px',border:'none',background:'transparent'}}><i className={'ti '+(openRows.has(c.id)?'ti-chevron-up':'ti-chevron-down')}/></button>:null}</td>
           <td style={{...C.td,whiteSpace:'nowrap'}}>{c.date}<button data-testid="cost-ksef-pill" onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,ksef:!x.ksef,ksef_manual:true}:x))} title={c.ksef?'Faktura jest w KSeF — kliknij, aby odznaczyć':'Brak w KSeF — kliknij, aby zaznaczyć'} style={{...bdg(c.ksef?'green':'gray'),cursor:'pointer',border:'none',padding:'1px 6px',borderRadius:20,fontSize:9,marginLeft:6,display:'inline-block',minWidth:46,textAlign:'center',opacity:c.ksef?1:.55}}>{c.ksef?'✓ KSeF':'KSeF'}</button></td>
@@ -15851,7 +15857,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r311</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r312</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
