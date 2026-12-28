@@ -175,7 +175,21 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
           { subjectType: "Subject2", dateRange: { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true } },
           offset, 100, "Asc");
       } catch (e) {
-        throw new Error(`Lista faktur (od ${from}): ${String((e as any)?.message ?? e)} ${errDet(e)}`.slice(0, 900));
+        // przy 400 pytamy KSeF bezpośrednio, żeby zobaczyć surową przyczynę (biblioteka potrafi ją zgubić)
+        let raw = "";
+        if ((e as any)?.statusCode === 400) {
+          try {
+            const urls: Record<string, string> = { PROD: "https://api.ksef.mf.gov.pl", DEMO: "https://api-demo.ksef.mf.gov.pl", TEST: "https://api-test.ksef.mf.gov.pl" };
+            const rb = (base ?? urls[env] ?? urls.PROD).replace(/\/+$/, "");
+            const rr = await fetch(`${rb}/v2/invoices/query/metadata?pageOffset=${offset}&pageSize=100&sortOrder=Asc`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${client.authManager?.getAccessToken?.() ?? ""}` },
+              body: JSON.stringify({ subjectType: "Subject2", dateRange: { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true } }),
+            });
+            raw = ` | KSeF HTTP ${rr.status}: ${(await rr.text()).slice(0, 600)}`;
+          } catch (e2) { raw = ` | bezpośrednie zapytanie nie wyszło: ${String((e2 as Error).message ?? e2)}`; }
+        }
+        throw new Error(`Lista faktur (od ${from}): ${String((e as any)?.message ?? e)} ${errDet(e)}${raw}`.slice(0, 1200));
       }
       hwm = page.permanentStorageHwmDate ?? hwm;
       truncated = !!page.isTruncated;
