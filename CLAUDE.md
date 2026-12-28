@@ -76,3 +76,5 @@ Ruchomy przycisk menu na telefonie (r316, obie aplikacje): okrągły przycisk �
 Faktury wspólne na telefonie (r318): układ jak w aplikacji mamy — karta z przyciskami Wgraj/Pobierz z KSeF/Zapłać (`.sh-up`) jest UKRYTA na telefonie (tak samo u mamy), filtry w siatce `.shf` (miesiąc, chipy przewijane, status i szukaj na całą szerokość).
 
 Szczegóły faktury wspólnej na telefonie (r319): pozycje to zwarte bloki (nazwa, ilość/netto/VAT/brutto) bez przewijania w bok.
+
+Zamówienia u mamy na telefonie (r320): filtry/nagłówek zwijane strzałką (`ofold` w localStorage), bez wiersza „Waga ok.” (tfoot) i bez napisu „Zamówienia”; tabela zajmuje cały ekran. Komputer bez zmian.
