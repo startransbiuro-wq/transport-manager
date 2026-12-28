@@ -19,6 +19,20 @@ const CORS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+// szczegóły błędu z biblioteki KSeF (wszystkie własne pola: statusCode, errors, errorResponse, statusDescription, details…)
+const errDet = (e: unknown): string => {
+  try {
+    const x = e as any, o: Record<string, unknown> = {};
+    for (const k of Object.getOwnPropertyNames(x ?? {})) {
+      if (k === "stack" || k === "message") continue;
+      const v = x[k];
+      o[k] = v instanceof Error ? String(v.message) : v;
+    }
+    if (x?.constructor?.name) o._type = x.constructor.name;
+    return JSON.stringify(o);
+  } catch { return ""; }
+};
 const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
@@ -139,15 +153,7 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
   try {
     await client.loginWithToken(acc.token, acc.nip);
   } catch (e) {
-    const x = e as any;
-    let det = "";
-    try {
-      const keys = ["name", "statusCode", "status", "code", "details", "response", "body", "data", "exception", "cause"];
-      const o: Record<string, unknown> = {};
-      for (const k of keys) if (x && x[k] !== undefined) o[k] = x[k] instanceof Error ? String(x[k].message) : x[k];
-      det = JSON.stringify(o);
-    } catch { /* ignore */ }
-    throw new Error(`Logowanie do KSeF (${acc.nip}, ${Deno.env.get("KSEF_ENV") ?? "PROD"}): ${String(x?.message ?? x)} ${det}`.slice(0, 600));
+    throw new Error(`Logowanie do KSeF (${acc.nip}, ${Deno.env.get("KSEF_ENV") ?? "PROD"}): ${String((e as any)?.message ?? e)} ${errDet(e)}`.slice(0, 900));
   }
 
   const stId = `cursor:${acc.nip}`;
@@ -169,14 +175,7 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
           { subjectType: "Subject2", dateRange: { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true } },
           offset, 100, "Asc");
       } catch (e) {
-        const x = e as any;
-        let det = "";
-        try {
-          const o: Record<string, unknown> = {};
-          for (const k of ["name", "statusCode", "status", "code", "details", "response", "body", "data", "exception", "cause"]) if (x && x[k] !== undefined) o[k] = x[k] instanceof Error ? String(x[k].message) : x[k];
-          det = JSON.stringify(o);
-        } catch { /* ignore */ }
-        throw new Error(`Lista faktur (od ${from}): ${String(x?.message ?? x)} ${det}`.slice(0, 600));
+        throw new Error(`Lista faktur (od ${from}): ${String((e as any)?.message ?? e)} ${errDet(e)}`.slice(0, 900));
       }
       hwm = page.permanentStorageHwmDate ?? hwm;
       truncated = !!page.isTruncated;
@@ -272,13 +271,13 @@ Deno.serve(async (req) => {
         out.accounts.push(r); out.added += r.added; out.enriched += r.enriched; out.pending += r.pending;
         r.errors.forEach((e) => out.errors.push(`${r.label}: ${e}`));
       } catch (e) {
-        out.errors.push(`${acc.label ?? acc.nip}: ${String((e as Error).message || e).slice(0, 700)}`);
+        out.errors.push(`${acc.label ?? acc.nip}: ${String((e as Error).message || e).slice(0, 1000)}`);
         out.accounts.push({ nip: acc.nip, label: acc.label ?? acc.nip, failed: true });
       }
     }
     out.ok = out.errors.length === 0;
   } catch (e) {
-    out.ok = false; out.errors.push(String((e as Error).message || e).slice(0, 700));
+    out.ok = false; out.errors.push(String((e as Error).message || e).slice(0, 1000));
   }
   if (!body.dry) await setState("status", out); else await setState("status", { ...(status ?? {}), running_at: null });
   return json(out);
