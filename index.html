@@ -10719,7 +10719,7 @@ const useSharedList=()=>{
 const shCostFrom=s=>({
   id:gid(),shared_id:s._id,date:s.date||'',category:s.category||'',seller:s.seller||'',invoice_number:s.invoice_number||'',
   amount_net:s.amount_net,vat_rate:s.vat_rate,amount_gross:s.amount_gross,currency:s.currency||'PLN',description:s.description||'',
-  type:'realne',paid:!!s.paid,...(s.paid_date?{paid_date:s.paid_date}:{}),ksef:!!(s.ksef||s.ksef_number),
+  type:'realne',paid:!!s.paid,...(s.paid_date?{paid_date:s.paid_date}:{}),ksef:!!(s.ksef||s.ksef_number||s.ksef_auto),...(s.ksef_auto?{ksef_auto:true}:{}),
   ...(s.ksef_number?{ksef_number:s.ksef_number}:{}),...(s.seller_nip?{seller_nip:s.seller_nip}:{}),...(s.items&&s.items.length?{items:s.items}:{}),
   ...(s.due_date?{due_date:s.due_date}:{}),...(s.seller_bank?{seller_bank:s.seller_bank}:{}),...(s.seller_addr?{seller_addr:s.seller_addr}:{}),...(s.sale_date?{sale_date:s.sale_date}:{}),
 });
@@ -10737,7 +10737,7 @@ const useSharedSync=(list,costs,setCosts,who,costsReady)=>{
       if(made.current.has(s._id))continue;
       const dup=findDupCost(s,costs.filter(c=>!c.shared_id));
       made.current.add(s._id);
-      if(dup){link[dup.id]={shared_id:s._id};if(!!dup.paid!==!!s.paid)push.push({s,c:dup});}
+      if(dup){link[dup.id]={shared_id:s._id,...(!dup.ksef_manual&&(s.ksef||s.ksef_number||s.ksef_auto)?{ksef:true,...(!dup.ksef_number&&s.ksef_number?{ksef_number:s.ksef_number}:{})}:{})};if(!!dup.paid!==!!s.paid)push.push({s,c:dup});}
       else toAdd.push(shCostFrom(s));
     }
     costs.forEach(c=>{if(!c.shared_id)return;const s=byId.get(c.shared_id);if(s&&(s.deleted||s.owner!==SH_ME))drop.add(c.id);});
@@ -10917,9 +10917,8 @@ const SharedInvoices=({db,who})=>{
           <td style={C.td}>{s.invoice_number||'–'}</td>
           <td style={{...C.td,textAlign:'right',whiteSpace:'nowrap'}}>{shMoney(s.amount_net)}</td>
           <td style={{...C.td,textAlign:'right',whiteSpace:'nowrap',fontWeight:600}}>{shMoney(s.amount_gross)} {s.currency&&s.currency!=='PLN'?s.currency:'zł'}</td>
-          <td style={C.td}><div style={{display:'flex',gap:5,flexWrap:'wrap',alignItems:'center'}}>{ownBtn(s,'transport')}{ownBtn(s,'obrot')}
-            {h&&<button data-testid="sh-hint" title="Wcześniej ten sprzedawca był przypisany tak samo — kliknij, aby przypisać" onClick={()=>setOwner(s,h)} style={{...C.btn,padding:'2px 7px',fontSize:10,opacity:.8,borderStyle:'dashed'}}>podpowiedź: {SH_OWNERS[h]}</button>}</div>
-            {s.owner&&s.owner_by&&<div style={{fontSize:9,opacity:.55,marginTop:2}}>przypisał(a): {s.owner_by}{s.owner_at?' · '+new Date(s.owner_at).toLocaleDateString('pl-PL'):''}</div>}</td>
+          <td style={C.td} title={s.owner&&s.owner_by?('przypisał(a): '+s.owner_by+(s.owner_at?' · '+new Date(s.owner_at).toLocaleDateString('pl-PL'):'')):undefined}><div style={{display:'flex',gap:5,flexWrap:'wrap',alignItems:'center'}}>{ownBtn(s,'transport')}{ownBtn(s,'obrot')}
+            {h&&<button data-testid="sh-hint" title="Wcześniej ten sprzedawca był przypisany tak samo — kliknij, aby przypisać" onClick={()=>setOwner(s,h)} style={{...C.btn,padding:'2px 7px',fontSize:10,opacity:.8,borderStyle:'dashed'}}>podpowiedź: {SH_OWNERS[h]}</button>}</div></td>
           <td style={C.td}>{!s.owner?<span style={{fontSize:10,opacity:.5}}>—</span>:<span data-testid="sh-status" style={bdg(s.paid?'green':'red')}>{s.paid?'Zapłacona'+(s.paid_date?' '+s.paid_date:''):'Niezapłacona'}</span>}</td>
           <td style={{...C.td,fontSize:10,opacity:.7}}>{s.uploaded_by||'–'}</td>
           <td style={C.td}><button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button></td>
@@ -10977,6 +10976,9 @@ const Finanse=({db,who})=>{
   const [trEdit,setTrEdit]=useState({});const [trSel,setTrSel]=useState({});
   const [trDate,setTrDate]=useState(today());const [trMark,setTrMark]=useState(false);const [trFmt,setTrFmt]=useState('elixir');
   const [trPayer,setTrPayer]=useState({name:'',addr:'',bank:''});
+  // faktury z KSeF (nr KSeF albo pobrane automatycznie) same dostają znacznik „KSeF”; ręczny wybór (ksef_manual) ma pierwszeństwo
+  useEffect(()=>{if(!Array.isArray(costs))return;const need=costs.filter(c=>!c.ksef&&!c.ksef_manual&&(c.ksef_number||c.ksef_auto));
+    if(need.length){const ids=new Set(need.map(c=>c.id));setCosts(p=>p.map(x=>ids.has(x.id)?{...x,ksef:true}:x));}},[costs]);
   const [payDlg,setPayDlg]=useState(null);       // okno daty zapłaty {id,date}
   const [rowSel,setRowSel]=useState({});          // zaznaczone faktury w tabeli kosztów (id→true)
   const [trOnly,setTrOnly]=useState(null);       // null = paczka ze wszystkich niezapłaconych PLN; tablica id = tylko zaznaczone
@@ -11296,7 +11298,7 @@ const Finanse=({db,who})=>{
           <td style={C.td}><strong>{parseFloat(c.amount_gross||0).toFixed(2)} {c.currency||'PLN'}</strong></td>
           <td style={C.td}><button data-testid="cost-paid" onClick={()=>setPayDlg({id:c.id,date:c.paid_date||today()})} title={c.paid?'Zmień datę albo cofnij':'Oznacz jako zapłacony (z datą)'} style={{...bdg(c.paid?'green':'red'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10}}>{costTab==='księgowe'?(c.paid?'✓ Rozliczony':'✗ Nierozliczony'):(c.paid?'✓ Zapłacony':'✗ Niezapłacony')}</button>{c.paid&&c.paid_date&&<div data-testid="cost-paid-date" style={{fontSize:9.5,opacity:.65,marginTop:2,whiteSpace:'nowrap'}}>{String(c.paid_date).split('-').reverse().join('.')}</div>}</td>
           <td style={C.td}>{costTab==='realne'&&<button onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,also_accountant:!x.also_accountant}:x))} style={{...bdg(c.also_accountant?'green':'gray'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10}}>{c.also_accountant?'✓ Księgowy':'– Księgowy'}</button>}{costTab==='realne'&&<button title="Przenieś do kosztów księgowych (usuwa z realnych)" onClick={()=>{if(confirm('Przenieść ten koszt tylko do kosztów księgowych? Zniknie z kosztów realnych.'))setCosts(p=>p.map(x=>x.id===c.id?{...x,type:'księgowe',also_accountant:false}:x));}} style={{...bdg('blue'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10,marginLeft:4}}>→ Tylko księgowy</button>}{costTab==='księgowe'&&c.also_accountant&&<span style={{...bdg('blue'),fontSize:10}}>z realnych</span>}</td>
-          <td style={C.td}><button onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,ksef:!x.ksef}:x))} style={{...bdg(c.ksef?'green':'gray'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10}}>{c.ksef?'✓ KSeF':'– KSeF'}</button></td>
+          <td style={C.td}><button onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,ksef:!x.ksef,ksef_manual:true}:x))} style={{...bdg(c.ksef?'green':'gray'),cursor:'pointer',border:'none',padding:'2px 8px',borderRadius:20,fontSize:10}}>{c.ksef?'✓ KSeF':'– KSeF'}</button></td>
           <td style={C.td}>{c.doc_file?<button style={{...C.btn,padding:'2px 5px',color:'#185FA5'}} onClick={()=>setPdfPreview({data:c.doc_file,name:c.doc_file_name})} title="Podgląd"><i className="ti ti-file-type-pdf"/></button>:<span style={{color:'#aaa',fontSize:10}}>–</span>}</td>
           <td style={C.td}><button style={{...C.btn,padding:'2px 5px'}} onClick={()=>{setForm(c);setManualCat(!costCategories.includes(c.category)&&!!c.category);setModal(true)}}><i className="ti ti-edit"/></button><button style={{...C.btn,padding:'2px 5px',marginLeft:3}} onClick={()=>{if(c.doc_file&&c.doc_file.includes(BUCKET))sbDeleteFile(c.doc_file).catch(()=>{});setCosts(p=>p.filter(x=>x.id!==c.id));}}><i className="ti ti-trash"/></button></td>
         </tr>{openRows.has(c.id)&&<tr data-testid="cost-details"><td colSpan={13} style={{...C.td,background:'rgba(127,127,127,0.07)',padding:'8px 14px 12px 34px'}}>
@@ -11395,7 +11397,7 @@ const Finanse=({db,who})=>{
 
       <div style={{marginTop:10,display:'flex',gap:16,flexWrap:'wrap'}}>
         <div style={{display:'flex',alignItems:'center',gap:7}}><input type="checkbox" id="cost-paid" checked={form.paid||false} onChange={e=>setForm(p=>({...p,paid:e.target.checked}))} style={{width:14,height:14,cursor:'pointer'}}/><label htmlFor="cost-paid" style={{fontSize:12,cursor:'pointer'}}>{costTab==='księgowe'?'Koszt rozliczony':'Koszt zapłacony'}</label>{form.paid&&<input data-testid="cost-paid-date-input" type="date" style={{...C.inp,width:'auto',marginLeft:8}} value={form.paid_date||''} onChange={e=>setForm(p=>({...p,paid_date:e.target.value}))} title="Data zapłaty"/>}</div>
-        <div style={{display:'flex',alignItems:'center',gap:7}}><input type="checkbox" id="cost-ksef" checked={form.ksef||false} onChange={e=>setForm(p=>({...p,ksef:e.target.checked}))} style={{width:14,height:14,cursor:'pointer'}}/><label htmlFor="cost-ksef" style={{fontSize:12,cursor:'pointer'}}>Faktura w KSeF</label></div>
+        <div style={{display:'flex',alignItems:'center',gap:7}}><input type="checkbox" id="cost-ksef" checked={form.ksef||false} onChange={e=>setForm(p=>({...p,ksef:e.target.checked,ksef_manual:true}))} style={{width:14,height:14,cursor:'pointer'}}/><label htmlFor="cost-ksef" style={{fontSize:12,cursor:'pointer'}}>Faktura w KSeF</label></div>
       </div>
 
       <div style={{marginTop:12,borderTop:'0.5px solid rgba(0,0,0,0.08)',paddingTop:12}}>
@@ -15821,7 +15823,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r305</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r306</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
