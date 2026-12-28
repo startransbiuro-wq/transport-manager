@@ -163,9 +163,21 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
     // jedno okno zapytań: PermanentStorage od `from` do HWM; przy isTruncated kontynuujemy od ostatniej daty
     let offset = 0, truncated = false, last: string | null = null, any = false;
     for (;;) {
-      const page = await client.invoices.queryInvoiceMetadata(
-        { subjectType: "Subject2", dateRange: { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true } },
-        offset, 100, "Asc");
+      let page: any;
+      try {
+        page = await client.invoices.queryInvoiceMetadata(
+          { subjectType: "Subject2", dateRange: { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true } },
+          offset, 100, "Asc");
+      } catch (e) {
+        const x = e as any;
+        let det = "";
+        try {
+          const o: Record<string, unknown> = {};
+          for (const k of ["name", "statusCode", "status", "code", "details", "response", "body", "data", "exception", "cause"]) if (x && x[k] !== undefined) o[k] = x[k] instanceof Error ? String(x[k].message) : x[k];
+          det = JSON.stringify(o);
+        } catch { /* ignore */ }
+        throw new Error(`Lista faktur (od ${from}): ${String(x?.message ?? x)} ${det}`.slice(0, 600));
+      }
       hwm = page.permanentStorageHwmDate ?? hwm;
       truncated = !!page.isTruncated;
       const list = page.invoices ?? [];
