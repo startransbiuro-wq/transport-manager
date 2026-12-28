@@ -234,7 +234,7 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
         await sleep(250);
       }
       if (stop || !page.hasMore) break;
-      offset += 100;
+      offset += 1; // pageOffset w KSeF = numer strony (0,1,2…), nie liczba pominiętych faktur
     }
     if (stop) break;
     if (truncated && last && last !== from) { from = last; continue; }   // kolejne okno (tylko gdy jest postęp)
