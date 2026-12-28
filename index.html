@@ -10764,13 +10764,36 @@ const ksRun=async(body)=>{const r=await fetch(KS_FN,{method:'POST',headers:SB_HE
   const j=await r.json().catch(()=>({}));if(!r.ok&&!j.error)throw new Error('HTTP '+r.status);return j;};
 const ksWhen=iso=>{if(!iso)return '';const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('pl-PL',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});};
 const shMoney=v=>{const n=parseFloat(String(v==null?'':v).replace(/\s/g,'').replace(',','.'));return isNaN(n)?'':n.toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2});};
-const SharedInvoices=({db,who})=>{
+
+// --- Filtr „Zapłać”: faktury z terminem płatności w wybranym dniu (niezapłacone) ---
+const payAddDays=(d,n)=>{const [y,m,dd]=d.split('-').map(Number);const t=new Date(y,m-1,dd+n);return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');};
+const payDmy=d=>{const [y,m,dd]=String(d||'').split('-');return dd?dd+'.'+m+'.'+y:'';};
+const PayDayPicker=({value,onChange,testid})=>{
+  const [open,setOpen]=useState(false);const [custom,setCustom]=useState(value||today());const ref=useRef(null);const menuRef=useRef(null);const [pos,setPos]=useState({top:0,right:0});
+  useEffect(()=>{if(!open)return;const h=e=>{if(ref.current&&ref.current.contains(e.target))return;if(menuRef.current&&menuRef.current.contains(e.target))return;setOpen(false);};document.addEventListener('mousedown',h);return()=>document.removeEventListener('mousedown',h);},[open]);
+  const toggle=()=>{if(!open&&ref.current){const r=ref.current.getBoundingClientRect();setPos({top:r.bottom+4,right:Math.max(8,window.innerWidth-r.right)});}setOpen(o=>!o);};
+  const pick=d=>{onChange(d);setOpen(false);};
+  const opts=[['Dziś',today()],['Jutro',payAddDays(today(),1)],['Pojutrze',payAddDays(today(),2)]];
+  // menu w portalu (fixed) — karty z efektem szkła tworzą własne warstwy i przykrywałyby zwykłe menu
+  const menu=open&&ReactDOM.createPortal(<div ref={menuRef} data-testid="pay-menu" style={{position:'fixed',top:pos.top,right:pos.right,zIndex:100000,background:'#fff',color:'#0F1A24',border:'1px solid #D5DAE1',borderRadius:10,padding:8,minWidth:240,boxShadow:'0 8px 24px rgba(0,0,0,.35)'}}>
+      <div style={{fontSize:10,opacity:.6,margin:'2px 4px 6px'}}>Termin płatności w dniu:</div>
+      {opts.map(([l,d])=><button key={l} data-testid={'pay-'+l} style={{...C.btn,color:'#0F1A24',display:'flex',justifyContent:'space-between',width:'100%',marginBottom:4,...(value===d?{background:'#E6F4EF',borderColor:'#0E7C66'}:{})}} onClick={()=>pick(d)}><span>{l}</span><span style={{opacity:.6}}>{payDmy(d)}</span></button>)}
+      <div style={{display:'flex',gap:5,alignItems:'center',marginTop:6,paddingTop:6,borderTop:'1px solid #E5E8EC'}}>
+        <input data-testid="pay-custom" type="date" style={{...C.inp,flex:1,color:'#0F1A24',background:'#fff'}} value={custom} onChange={e=>setCustom(e.target.value)}/>
+        <button data-testid="pay-custom-ok" style={C.btnP} disabled={!custom} onClick={()=>pick(custom)}>OK</button></div>
+    </div>,document.body);
+  return<div ref={ref} style={{position:'relative',display:'inline-block'}}>
+    <button data-testid={testid||'pay-open'} style={{...C.btn,...(value?{background:'#0E7C66',color:'#fff',borderColor:'#0E7C66'}:{})}} onClick={toggle} title="Pokaż faktury z terminem płatności w wybranym dniu"><i className="ti ti-cash"/> Zapłać{value?': '+payDmy(value):''}</button>
+    {value&&<button data-testid="pay-clear" style={{...C.btn,marginLeft:3,padding:'8px 9px'}} onClick={()=>onChange('')} title="Wyłącz filtr „Zapłać”"><i className="ti ti-x"/></button>}
+    {menu}
+  </div>;};const SharedInvoices=({db,who})=>{
   const [costs,setCosts]=db.costs;
   const {list,setList,err,loading,reload}=useSharedList();
   const costsReady=!!(TM_REG.tm_costs&&TM_REG.tm_costs.at);
   useSharedSync(list,costs,setCosts,who,costsReady);
   const [month,setMonth]=usePS('SH1.month',()=>today().slice(0,7));
   const [fOwner,setFOwner]=usePS('SH1.owner','');     // ''|'none'|'transport'|'obrot'
+  const [payDay,setPayDay]=useState('');        // filtr „Zapłać”: termin płatności w danym dniu
   const [fPaid,setFPaid]=usePS('SH1.paid','');         // ''|'paid'|'unpaid'
   const [q,setQ]=useState('');
   const [sel,setSel]=useState([]);
@@ -10791,8 +10814,8 @@ const SharedInvoices=({db,who})=>{
         const sum='KSeF'+(mo?' ('+mo+')':'')+': '+(tAdd?('dodano '+tAdd+' nowych faktur'):'brak nowych faktur')+(tEnr?(', uzupełniono '+tEnr):'');
         setKs(await ksStatus());await reload();
         if(j.errors&&j.errors.length){setKsMsg('KSeF: '+j.errors[0]);break;}
-        // jedna partia = max 14 faktur (limity KSeF) — przy zleceniu na miesiąc przycisk sam kontynuuje co ~minutę
-        if(!mo||!j.pending||ksStop.current){setKsMsg(sum+(j.pending?(' — jeszcze '+j.pending+' do pobrania, kliknij ponownie za chwilę'):'')+'.');break;}
+        // jedna partia = max 14 faktur (limity KSeF) — jeśli została reszta, kontynuujemy co ~minutę aż do pobrania wszystkiego (także przy odświeżeniu automatycznym)
+        if(!j.pending||ksStop.current){setKsMsg(sum+(j.pending?(' — jeszcze '+j.pending+' do pobrania, kliknij ponownie za chwilę'):'')+'.');break;}
         const wait=window.__KS_WAIT||65;
         for(let sec=wait;sec>0&&!ksStop.current;sec--){setKsMsg(sum+' — jeszcze '+j.pending+' do pobrania, następna partia za '+sec+' s');await new Promise(r=>setTimeout(r,1000));}
         if(ksStop.current){setKsMsg(sum+' — zatrzymano, jeszcze '+j.pending+' do pobrania.');break;}
@@ -10806,7 +10829,7 @@ const SharedInvoices=({db,who})=>{
       if(st&&st.at&&!ksAuto.current&&Date.now()-Date.parse(st.at)>10*60e3){ksAuto.current=true;ksSync(false);}})();
     return()=>{off=true;ksStop.current=true;};},[]);
   const live=(list||[]).filter(s=>!s.deleted);
-  const inMonth=live.filter(s=>(s.date||'').startsWith(month));
+  const inMonth=payDay?live.filter(s=>s.due_date===payDay&&!s.paid&&!s.struck):live.filter(s=>(s.date||'').startsWith(month));
   const cnt={all:inMonth.length,none:inMonth.filter(s=>!s.owner).length,transport:inMonth.filter(s=>s.owner==='transport').length,obrot:inMonth.filter(s=>s.owner==='obrot').length};
   const rows=inMonth.filter(s=>{
     if(fOwner==='none'&&s.owner)return false;if(fOwner&&fOwner!=='none'&&s.owner!==fOwner)return false;
@@ -10894,6 +10917,7 @@ const SharedInvoices=({db,who})=>{
         <input data-testid="sh-upload" type="file" multiple accept=".csv,.xml,.zip,text/csv,text/xml,application/xml,application/zip,application/x-zip-compressed" onChange={readFiles} disabled={busy} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
       {SH_ME==='transport'&&ks&&!ks.missing&&<button data-testid="sh-ksef" style={{...C.btnP,background:'#0E7C66'}} disabled={ksBusy} onClick={()=>ksSync(true,month)} title={"Pobierz z KSeF faktury zakupowe wystawione w miesiącu: "+month+" (zmień miesiąc strzałkami na liście)"}>{ksBusy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> KSeF…</>:<><i className="ti ti-cloud-download"/> Pobierz z KSeF ({month})</>}</button>}
       {SH_ME==='transport'&&ksBusy&&<button data-testid="sh-ksef-stop" style={C.btn} onClick={()=>{ksStop.current=true;}} title="Zatrzymaj pobieranie kolejnych partii"><i className="ti ti-player-stop"/> Zatrzymaj</button>}
+      <PayDayPicker value={payDay} onChange={setPayDay} testid="sh-pay"/>
       <button style={C.btn} onClick={reload} title="Odśwież"><i className={'ti ti-refresh'+(loading?' tm-spin':'')}/></button>
     </div>
     {SH_ME==='transport'&&(ks&&!ks.missing)&&<div data-testid="sh-ksef-status" style={{fontSize:11,margin:'-4px 4px 8px',opacity:.85,color:ks.ok===false?'#E5484D':undefined}}><i className="ti ti-cloud-check"/> KSeF: {ks.at?('ostatnia synchronizacja '+ksWhen(ks.at)+(ks.ok===false?' — BŁĄD: '+((ks.errors&&ks.errors[0])||'nieznany'):(ks.added?' · dodano '+ks.added:''))):'jeszcze nie uruchomiono'}{ksMsg&&<span data-testid="sh-ksef-msg" style={{marginLeft:8,color:'#3FB27F'}}>{ksMsg}</span>}</div>}
@@ -10919,8 +10943,9 @@ const SharedInvoices=({db,who})=>{
         <select style={{...C.inp,width:150}} value={fPaid} onChange={e=>setFPaid(e.target.value)}><option value="">Status: wszystkie</option><option value="paid">Zapłacone</option><option value="unpaid">Niezapłacone</option></select>
         <input style={{...C.inp,width:190}} placeholder="Szukaj: sprzedawca, numer…" value={q} onChange={e=>setQ(e.target.value)}/>
       </div>
+      {payDay&&<div data-testid="sh-pay-banner" style={{padding:'8px 12px',margin:'0 0 10px',borderRadius:8,border:'1px solid #0E7C66',background:'rgba(14,124,102,.08)',fontSize:12,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><i className="ti ti-cash"/><span>Do zapłacenia w dniu <b>{payDmy(payDay)}</b> — niezapłacone faktury z tym terminem płatności (z wszystkich miesięcy).</span><button style={{...C.btn,marginLeft:'auto'}} onClick={()=>setPayDay('')}>Pokaż wszystkie</button></div>}
       {list===null&&!err&&<div style={{fontSize:12,opacity:.6,padding:10}}>Ładuję wspólną listę…</div>}
-      {list!==null&&rows.length===0&&<div style={{fontSize:12,opacity:.6,padding:14,textAlign:'center'}}>{inMonth.length===0?'Brak faktur w tym miesiącu. Wgraj pliki z Skanie.':'Brak faktur dla wybranych filtrów.'}</div>}
+      {list!==null&&rows.length===0&&<div style={{fontSize:12,opacity:.6,padding:14,textAlign:'center'}}>{inMonth.length===0?(payDay?'Brak niezapłaconych faktur z terminem płatności '+payDmy(payDay)+'.':'Brak faktur w tym miesiącu. Wgraj pliki z Skanie.'):'Brak faktur dla wybranych filtrów.'}</div>}
       {rows.length>0&&<div style={{overflowX:'auto'}}><table data-testid="sh-table" style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
         <thead><tr><th style={C.th}><input data-testid="sh-selall" type="checkbox" checked={allSel} onChange={()=>setSel(allSel?[]:rows.map(s=>s._id))}/></th>{['Data','Sprzedawca','Nr faktury','Netto','Brutto','Właściciel','Status','Dodał',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;const isOpen=openR.includes(s._id);return<React.Fragment key={s._id}><tr data-testid="sh-row" data-owner={s.owner||''} data-struck={s.struck?'1':''} onClick={e=>{if(e.target.closest('button,input,a,select,label,textarea'))return;setOpenR(a=>a.includes(s._id)?a.filter(x=>x!==s._id):[...a,s._id]);}} style={{cursor:'pointer',...(sel.includes(s._id)?{background:'rgba(24,95,165,.18)'}:!s.owner?{background:'rgba(224,160,48,.10)'}:{}),...(s.struck?{opacity:.5,textDecoration:'line-through'}:{})}}>
@@ -10999,6 +11024,7 @@ const Finanse=({db,who})=>{
   const [pdfPreview,setPdfPreview]=useState(null);
   const [fileLoading,setFileLoading]=useState(false);
   // Filters
+  const [payDay,setPayDay]=useState('');        // filtr „Zapłać”: termin płatności w danym dniu
   const [fPaid,setFPaid]=usePS('L6732.fPaid','');       // ''|'paid'|'unpaid'
   const [fKsef,setFKsef]=usePS('L6733.fKsef','');       // ''|'yes'|'no'
   const [fCat,setFCat]=usePS('L6734.fCat','');
@@ -11202,7 +11228,7 @@ const Finanse=({db,who})=>{
     return false;
   });
   const monthCosts=tabCosts.filter(c=>{
-    if(!(c.date||'').startsWith(selMonth))return false;
+    if(payDay){if(c.due_date!==payDay||c.paid)return false;}else if(!(c.date||'').startsWith(selMonth))return false;
     if(fPaid==='paid'&&!c.paid)return false;
     if(fPaid==='unpaid'&&c.paid)return false;
     if(fKsef==='yes'&&!c.ksef)return false;
@@ -11237,6 +11263,7 @@ const Finanse=({db,who})=>{
         <div style={{display:'flex',gap:5,alignItems:'center'}}>
           <button data-testid="cost-add" style={C.btnP} onClick={openBulkModal}><i className="ti ti-plus"/> Dodaj koszt</button>
           <button style={C.btn} data-testid="tr-open" onClick={()=>openTransfers()}><i className="ti ti-building-bank"/> Paczka przelewów</button>
+          <PayDayPicker value={payDay} onChange={setPayDay} testid="cost-pay"/>
           <label style={{...C.btn,cursor:bulkImporting?'default':'pointer',position:'relative',overflow:'hidden',opacity:bulkImporting?0.6:1}}>
             {bulkImporting?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> Wczytywanie...</>:<><i className="ti ti-upload"/> Importuj CSV / XML / ZIP</>}
             <input type="file" accept=".csv,.xml,.zip,text/csv,text/xml,application/xml,application/zip,application/x-zip-compressed" multiple onChange={importCostsCSV} disabled={bulkImporting} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/>
@@ -11321,6 +11348,7 @@ const Finanse=({db,who})=>{
           <button data-testid="cost-sel-transfer" style={{...C.btnP,opacity:elig.length?1:.5}} disabled={!elig.length} onClick={()=>openTransfers(elig.map(c=>c.id))}><i className="ti ti-building-bank"/> Paczka przelewów z zaznaczonych</button>
           <button data-testid="cost-sel-clear" style={C.btn} onClick={()=>setRowSel({})}>Odznacz</button>
         </div>;})()}
+      {payDay&&<div data-testid="cost-pay-banner" style={{padding:'8px 12px',margin:'0 0 10px',borderRadius:8,border:'1px solid #0E7C66',background:'rgba(14,124,102,.08)',fontSize:12,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><i className="ti ti-cash"/><span>Do zapłacenia w dniu <b>{payDmy(payDay)}</b>: <b>{monthCosts.length}</b> {monthCosts.length===1?'faktura':'faktur'}{monthCosts.length>0&&<> · suma brutto {Object.entries(monthCosts.reduce((a,c)=>{const k=c.currency||'PLN';a[k]=(a[k]||0)+(parseFloat(c.amount_gross)||0);return a;},{})).map(([k,v])=>v.toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+(k==='PLN'?'zł':k)).join(' + ')}</>} (niezapłacone, z wszystkich miesięcy)</span><button style={{...C.btn,marginLeft:'auto'}} onClick={()=>setPayDay('')}>Pokaż wszystkie</button></div>}
       <table style={{width:'100%',borderCollapse:'collapse'}}>
         <thead><tr><th style={{...C.th,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel-all" title="Zaznacz / odznacz wszystkie widoczne" checked={monthCosts.length>0&&monthCosts.every(c=>rowSel[c.id])} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};monthCosts.forEach(c=>{if(on)n[c.id]=true;else delete n[c.id];});return n;});}}/></th>{['','Data','Sprzedawca','Nr faktury','Netto','Brutto',costTab==='księgowe'?'Rozliczenie':'Płatność','Księgowy','PDF',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
         <tbody>{monthCosts.sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.created_at||'').localeCompare(a.created_at||'')).map(c=>(<React.Fragment key={c.id}><tr data-testid="cost-row" onClick={e=>{if(e.target.closest('button,input,a,select,label,textarea'))return;if((c.items&&c.items.length>0)||c.ksef_number||c.description)toggleRow(c.id);}} style={{cursor:((c.items&&c.items.length>0)||c.ksef_number||c.description)?'pointer':undefined,...(rowSel[c.id]?{background:'rgba(24,95,165,0.10)'}:{})}}>
@@ -15857,7 +15885,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r312</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r313</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>

@@ -285,12 +285,20 @@ Deno.serve(async (req) => {
   }
   const nowMs = Date.now();
   if (status?.running_at && nowMs - Date.parse(status.running_at) < 10 * 60e3) return json({ ok: true, skipped: "running", status });
-  if (!body.force && status?.at && nowMs - Date.parse(status.at) < 2 * 60e3) return json({ ok: true, skipped: "recent", status });
+  let catchup = 0;
+  if (body.auto) {
+    // wywołanie z harmonogramu (co minutę): pełna synchronizacja raz na godzinę; jeśli została niepobrana reszta (pending>0), kontynuujemy co ~minutę aż do końca
+    const age = status?.at ? nowMs - Date.parse(status.at) : Infinity;
+    const prevPending = Number(status?.pending ?? 0), prevCatch = Number(status?.catchup ?? 0);
+    if (status?.ok === false && age < 10 * 60e3) return json({ ok: true, skipped: "error-wait", status });        // po błędzie próbujemy ponownie dopiero po 10 min
+    if (prevPending > 0 && prevCatch < 40) { if (age < 55e3) return json({ ok: true, skipped: "recent", status }); catchup = prevCatch + 1; }  // limit 40 kolejnych partii, potem wraca rytm godzinny
+    else if (age < 55 * 60e3) return json({ ok: true, skipped: "idle", status });
+  } else if (!body.force && status?.at && nowMs - Date.parse(status.at) < 2 * 60e3) return json({ ok: true, skipped: "recent", status });
   await setState("status", { ...(status ?? {}), running_at: isoNow() });
 
   const maxXml = Math.max(1, parseInt(Deno.env.get("KSEF_MAX_XML") || "14"));
   const startDays = Math.max(1, parseInt(Deno.env.get("KSEF_START_DAYS") || "14"));
-  const out = { at: isoNow(), ok: true, added: 0, enriched: 0, pending: 0, accounts: [] as unknown[], errors: [] as string[], running_at: null as string | null };
+  const out = { at: isoNow(), ok: true, added: 0, enriched: 0, pending: 0, catchup: 0, accounts: [] as unknown[], errors: [] as string[], running_at: null as string | null };
   try {
     const existing = await sbGet("shared_invoices?select=id,data&limit=10000");
     for (const acc of accounts) {
@@ -307,6 +315,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     out.ok = false; out.errors.push(String((e as Error).message || e).slice(0, 1000));
   }
+  out.catchup = out.pending > 0 ? catchup : 0;
   if (!body.dry) await setState("status", out); else await setState("status", { ...(status ?? {}), running_at: null });
   return json(out);
 });

@@ -38,3 +38,7 @@ Aplikacja mamy („Obrót pojemników”) czyta tę samą listę, więc nowe fak
 - Faktury, które usuniesz ze wspólnej listy, nie wrócą same (kursor idzie do przodu), ale ponowne pobranie ręcznie tej samej faktury
   (CSV/XML) znów ją doda.
 - Token wygasa/odwoła się w portalu KSeF → status w aplikacji pokaże błąd logowania (HTTP 401). Wystarczy wygenerować nowy token i podmienić sekret.
+
+
+## Dociąganie reszty (r313)
+Harmonogram z `ksef_cron.sql` działa co minutę, ale funkcja pobiera pełną partię najwyżej raz na ~godzinę. Jeśli po partii (max 14 faktur) zostały niepobrane, kolejna partia idzie po ok. minucie, aż do pobrania wszystkiego. Po zmianie wklej nową wersję funkcji `smart-function` i uruchom ponownie `ksef_cron.sql`.
