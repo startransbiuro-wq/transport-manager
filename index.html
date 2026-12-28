@@ -11006,8 +11006,9 @@ const Finanse=({db,who})=>{
   const [trDate,setTrDate]=useState(today());const [trMark,setTrMark]=useState(false);const [trFmt,setTrFmt]=useState('elixir');
   const [trPayer,setTrPayer]=useState({name:'',addr:'',bank:''});
   // faktury z KSeF (nr KSeF albo pobrane automatycznie) same dostają znacznik „KSeF”; ręczny wybór (ksef_manual) ma pierwszeństwo
-  useEffect(()=>{if(!Array.isArray(costs))return;const need=costs.filter(c=>!c.ksef&&!c.ksef_manual&&(c.ksef_number||c.ksef_auto));
-    if(need.length){const ids=new Set(need.map(c=>c.id));setCosts(p=>p.map(x=>ids.has(x.id)?{...x,ksef:true}:x));}},[costs]);
+  useEffect(()=>{if(!Array.isArray(costs))return;const shK=new Set((shL.list||[]).filter(x=>x.ksef_auto||x.ksef_number||x.ksef).map(x=>x._id));   // zlinkowana faktura wspólna z KSeF też oznacza koszt
+    const need=costs.filter(c=>!c.ksef&&!c.ksef_manual&&(c.ksef_number||c.ksef_auto||(c.shared_id&&shK.has(c.shared_id))));
+    if(need.length){const ids=new Set(need.map(c=>c.id));setCosts(p=>p.map(x=>ids.has(x.id)?{...x,ksef:true}:x));}},[costs,shL.list]);
   const [payDlg,setPayDlg]=useState(null);       // okno daty zapłaty {id,date}
   const [rowSel,setRowSel]=useState({});          // zaznaczone faktury w tabeli kosztów (id→true)
   const [trOnly,setTrOnly]=useState(null);       // null = paczka ze wszystkich niezapłaconych PLN; tablica id = tylko zaznaczone
@@ -15850,7 +15851,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r308</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r309</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
