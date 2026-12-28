@@ -10693,6 +10693,15 @@ const shGet=async()=>{
   if(!r.ok)throw new Error('HTTP '+r.status);
   return (await r.json()).map(x=>({...x.data,_id:x.id,_at:x.created_at}));
 };
+const shInsertGet=async rows=>{   // jak shInsertMany, ale zwraca id utworzonych rekordów
+  const r=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}`,{method:'POST',headers:{...SH_HEADERS,'Prefer':'return=representation'},body:JSON.stringify(rows.map(d=>({data:shClean(d)})))});
+  if(!r.ok)throw new Error('HTTP '+r.status);return (await r.json()).map(x=>x.id);
+};
+const SH_PUSH_FROM='2026-12-28';   // od tej daty (created_at kosztu) faktury „dla księgowego” spoza KSeF trafiają na wspólną listę
+const shPushable=c=>!c.shared_id&&!c.shared_pushed&&!c.ksef&&!c.ksef_number&&(c.also_accountant||c.type==='księgowe')&&(c.created_at||'')>=SH_PUSH_FROM&&!!c.date&&!!(c.amount_gross||c.amount_net)&&!!(c.seller||c.invoice_number);
+const shRecFromCost=(c,who)=>({date:c.date||'',category:c.category||'',seller:c.seller||'',invoice_number:c.invoice_number||'',amount_net:c.amount_net,vat_rate:c.vat_rate,amount_gross:c.amount_gross,currency:c.currency||'PLN',description:c.description||'',
+  ksef:false,...(c.seller_nip?{seller_nip:c.seller_nip}:{}),...(c.items&&c.items.length?{items:c.items}:{}),...(c.due_date?{due_date:c.due_date}:{}),...(c.sale_date?{sale_date:c.sale_date}:{}),
+  owner:SH_ME,owner_by:who||'',owner_at:new Date().toISOString(),paid:!!c.paid,...(c.paid&&c.paid_date?{paid_date:c.paid_date}:{}),uploaded_by:who||'',uploaded_at:new Date().toISOString(),from_finance:true});
 const shInsertMany=async rows=>{
   const r=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}`,{method:'POST',headers:{...SH_HEADERS,'Prefer':'return=minimal'},body:JSON.stringify(rows.map(d=>({data:shClean(d)})))});
   if(!r.ok)throw new Error('HTTP '+r.status);
@@ -10864,10 +10873,11 @@ const SharedInvoices=({db,who})=>{
     setBusy(false);setSel([]);setMsg((owner?'Przypisano '+(t.length-fail)+' faktur: '+SH_OWNERS[owner]:'Odpięto '+(t.length-fail)+' faktur (nieprzypisane)')+'.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
   };
   const bulkDel=async()=>{
+    if(selRows.some(x=>x.ksef_auto)){alert('Faktury pobrane automatycznie z KSeF zostają na liście na stałe — zostaną pominięte.');if(!selRows.some(x=>!x.ksef_auto))return;}
     if(!selRows.length)return;
     if(!confirm('Usunąć zaznaczone faktury ('+selRows.length+') ze wspólnej listy u wszystkich?\nZniknie też z kosztów właścicieli.'))return;
     setBusy(true);let fail=0;const at=new Date().toISOString();
-    for(const s of selRows){patchLocal(s._id,{deleted:true});try{await shUpdate(s._id,()=>({deleted:true,deleted_by:who||'',deleted_at:at}));}catch(e){fail++;}}
+    for(const s of selRows.filter(x=>!x.ksef_auto)){patchLocal(s._id,{deleted:true});try{await shUpdate(s._id,()=>({deleted:true,deleted_by:who||'',deleted_at:at}));}catch(e){fail++;}}
     setBusy(false);setSel([]);setMsg('Usunięto '+(selRows.length-fail)+' faktur.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
   };
   const shiftMonth=d=>{let y=+month.slice(0,4),m=+month.slice(5,7)+d;if(m<1){m=12;y--;}if(m>12){m=1;y++;}setMonth(y+'-'+String(m).padStart(2,'0'));};
@@ -10921,7 +10931,7 @@ const SharedInvoices=({db,who})=>{
             {h&&<button data-testid="sh-hint" title="Wcześniej ten sprzedawca był przypisany tak samo — kliknij, aby przypisać" onClick={()=>setOwner(s,h)} style={{...C.btn,padding:'2px 7px',fontSize:10,opacity:.8,borderStyle:'dashed'}}>podpowiedź: {SH_OWNERS[h]}</button>}</div></td>
           <td style={C.td}>{!s.owner?<span style={{fontSize:10,opacity:.5}}>—</span>:<span data-testid="sh-status" style={bdg(s.paid?'green':'red')}>{s.paid?'Zapłacona'+(s.paid_date?' '+s.paid_date:''):'Niezapłacona'}</span>}</td>
           <td style={{...C.td,fontSize:10,opacity:.7}}>{s.uploaded_by||'–'}</td>
-          <td style={C.td}><button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button></td>
+          <td style={C.td}>{s.ksef_auto?<span data-testid="sh-locked" title="Faktura pobrana automatycznie z KSeF — zostaje na liście na stałe" style={{opacity:.5,padding:'2px 6px'}}><i className="ti ti-lock"/></span>:<button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button>}</td>
         </tr>{isOpen&&<tr data-testid="sh-details"><td colSpan={10} style={{...C.td,background:'rgba(127,127,127,0.07)',padding:'8px 14px 12px 34px'}}>
           {s.items&&s.items.length>0?<table style={{width:'100%',borderCollapse:'collapse',fontSize:11}}>
             <thead><tr>{['Lp.','Pozycja','Ilość','Cena netto','Netto','VAT','Brutto'].map(t=><th key={t} style={{...C.th,fontSize:10,padding:'3px 8px'}}>{t}</th>)}</tr></thead>
@@ -10954,6 +10964,25 @@ const SharedInvoices=({db,who})=>{
 const Finanse=({db,who})=>{
   const [costs,setCosts]=db.costs;
   const shL=useSharedList();useSharedSync(shL.list,costs,setCosts,who,!!(TM_REG.tm_costs&&TM_REG.tm_costs.at));
+  // faktury „dla księgowego” spoza KSeF dodane tutaj trafiają też na wspólną listę (widzi je druga strona); najpierw szukamy duplikatu
+  const shPushing=useRef(new Set());
+  useEffect(()=>{
+    if(!shL.list||!Array.isArray(costs)||!(TM_REG.tm_costs&&TM_REG.tm_costs.at))return;
+    const todo=costs.filter(c=>shPushable(c)&&!shPushing.current.has(c.id));if(!todo.length)return;
+    todo.forEach(c=>shPushing.current.add(c.id));
+    (async()=>{try{
+      const live=shL.list.filter(x=>!x.deleted),link={},fresh=[];
+      const skip=new Set();
+      for(const c of todo){const d=findDupCost(c,live);
+        if(!d)fresh.push(c);
+        else if(!d.owner){try{await shUpdate(d._id,()=>({owner:SH_ME,owner_by:who||'',owner_at:new Date().toISOString()}));link[c.id]=d._id;}catch(e){skip.add(c.id);}}   // ta sama faktura jest już na liście, bez właściciela → przypisujemy do siebie
+        else if(d.owner===SH_ME)link[c.id]=d._id;
+        else skip.add(c.id);}   // należy do drugiej strony — nie łączymy (koszt zostałby usunięty), tylko oznaczamy jako obsłużony
+      if(fresh.length){const ids=await shInsertGet(fresh.map(c=>shRecFromCost(c,who)));fresh.forEach((c,i)=>{link[c.id]=ids[i];});}
+      setCosts(p=>p.map(x=>link[x.id]?{...x,shared_id:link[x.id],shared_pushed:true}:skip.has(x.id)?{...x,shared_pushed:true}:x));
+      shL.reload();
+    }catch(e){todo.forEach(c=>shPushing.current.delete(c.id));}})();
+  },[costs,shL.list]);
   const [orders]=db.orders;const [invoices]=db.invoices;const [settings]=db.settings;
   const [costTab,setCostTab]=usePS('L6723.costTab','realne');
   const [modal,setModal]=useState(false);const [form,setForm]=useState({});
@@ -11066,7 +11095,7 @@ const Finanse=({db,who})=>{
         return;
       }
       toAdd.push({
-        id:gid(),date:r.date,category:r.category,seller:r.seller,invoice_number:r.invoice_number,
+        id:gid(),created_at:today(),date:r.date,category:r.category,seller:r.seller,invoice_number:r.invoice_number,
         amount_net:r.amount_net,vat_rate:r.vat_rate,amount_gross:r.amount_gross,currency:r.currency||'PLN',
         description:r.description,type:(r.kind||bulkKind)==='księgowe'?'księgowe':'realne',also_accountant:(r.kind||bulkKind)==='oba'?true:undefined,paid:!!r.paid,ksef:!!(r.ksef||r.ksef_number),
         ...(r.ksef_number?{ksef_number:r.ksef_number}:{}),...(r.seller_nip?{seller_nip:r.seller_nip}:{}),...(r.items&&r.items.length?{items:r.items}:{}),
@@ -15821,7 +15850,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r307</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-28-r308</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
