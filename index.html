@@ -10739,11 +10739,17 @@ const SH_URL=SB_URL, SH_HEADERS=SB_HEADERS;    // w aplikacji mamy: adres i kluc
 const SH_OWNERS={transport:'Transport',obrot:'DRÓB'};
 const SH_TABLE='shared_invoices';
 const shClean=o=>{const c={...o};delete c._id;delete c._at;return c;};
-const shGet=async()=>{
-  const r=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}?select=id,data,created_at&order=created_at.asc&limit=5000`,{headers:SH_HEADERS,cache:'no-store'});
-  if(r.status===404)throw new Error('Brak tabeli '+SH_TABLE+' w bazie — uruchom plik wspolne_faktury.sql w Supabase (SQL Editor).');
-  if(!r.ok)throw new Error('HTTP '+r.status);
-  return (await r.json()).map(x=>({...x.data,_id:x.id,_at:x.created_at}));
+const shGet=async()=>{   // PostgREST zwraca max ~1000 wierszy na zapytanie — pobieramy stronami, żeby nie gubić nowszych faktur
+  const all=[];
+  for(let off=0,guard=0;guard<40;guard++){
+    const r=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}?select=id,data,created_at&order=created_at.asc,id.asc&limit=1000&offset=${off}`,{headers:SH_HEADERS,cache:'no-store'});
+    if(r.status===404)throw new Error('Brak tabeli '+SH_TABLE+' w bazie — uruchom plik wspolne_faktury.sql w Supabase (SQL Editor).');
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const rows=await r.json();
+    if(!rows.length)break;
+    all.push(...rows);off+=rows.length;
+  }
+  return all.map(x=>({...x.data,_id:x.id,_at:x.created_at}));
 };
 const shInsertGet=async rows=>{   // jak shInsertMany, ale zwraca id utworzonych rekordów
   const r=await fetch(`${SH_URL}/rest/v1/${SH_TABLE}`,{method:'POST',headers:{...SH_HEADERS,'Prefer':'return=representation'},body:JSON.stringify(rows.map(d=>({data:shClean(d)})))});
@@ -15937,7 +15943,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-30-r322</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-30-r323</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>

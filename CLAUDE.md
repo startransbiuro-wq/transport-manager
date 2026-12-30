@@ -80,3 +80,5 @@ Szczegóły faktury wspólnej na telefonie (r319): pozycje to zwarte bloki (nazw
 Zamówienia u mamy na telefonie (r320): filtry/nagłówek zwijane strzałką (`ofold` w localStorage), bez wiersza „Waga ok.” (tfoot) i bez napisu „Zamówienia”; tabela zajmuje cały ekran. Komputer bez zmian.
 
 Faktury wspólne, telefon (r321, obie aplikacje): literka właściciela T/D (`.own-ltr`) przy sprzedawcy; u mamy jedna strzałka na karcie rozwija szczegóły i pozycje (`mc-tg` synchronizuje `SH.open`).
+
+Faktury wspólne — stronicowanie (r322/r323, obie aplikacje + funkcja): PostgREST zwraca max ~1000 wierszy na zapytanie, więc `shGet` (obie aplikacje) i `ksef-sync` pobierają `shared_invoices` stronami po 1000 (`order=created_at.asc,id.asc&offset=`). Wcześniej przy >1000 fakturach najnowsze (w tym z KSeF) były niewidoczne, a funkcja nie widziała części duplikatów. Komunikat „Pobierz z KSeF” pokazuje też `seen`/`maxIssue` (ile faktur zwrócił KSeF i data najnowszej). Wymaga ponownego wklejenia funkcji.

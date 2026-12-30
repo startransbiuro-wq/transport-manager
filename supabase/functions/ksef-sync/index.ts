@@ -301,7 +301,13 @@ Deno.serve(async (req) => {
   const startDays = Math.max(1, parseInt(Deno.env.get("KSEF_START_DAYS") || "14"));
   const out = { at: isoNow(), ok: true, added: 0, enriched: 0, pending: 0, seen: 0, maxIssue: "", catchup: 0, accounts: [] as unknown[], errors: [] as string[], running_at: null as string | null };
   try {
-    const existing = await sbGet("shared_invoices?select=id,data&limit=10000");
+    // PostgREST zwraca max ~1000 wierszy na zapytanie — pobieramy stronami (inaczej duplikaty/nowe faktury byłyby błędnie oceniane)
+    const existing: any[] = [];
+    for (let off = 0, g = 0; g < 40; g++) {
+      const rows = await sbGet(`shared_invoices?select=id,data&order=created_at.asc,id.asc&limit=1000&offset=${off}`);
+      if (!rows.length) break;
+      existing.push(...rows); off += rows.length;
+    }
     for (const acc of accounts) {
       try {
         const r = await syncAccount(acc, existing, { since: body.since, month: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.month ?? "")) ? String(body.month) : undefined, maxXml, startDays, dry: !!body.dry });
