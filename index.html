@@ -7768,7 +7768,7 @@ const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPr
   const [modal,setModal]=useState(false);const [preview,setPreview]=useState(null);const [form,setForm]=useState({});
   const [items,setItems]=useState([{description:'Zlecenie transportowe',qty:1,price:'',vat:'23'}]);
   const [gL,setGL]=useState(false);const [gE,setGE]=useState('');
-  const [eurRate,setEurRate]=useState(null);const [eurOverride,setEurOverride]=useState('');
+  const [eurRate,setEurRate]=useState(null);const [eurOverride,setEurOverride]=useState('');const rateLock=useRef(false);   // korekta zachowuje kurs faktury pierwotnej — automatyczne pobranie NBP nie może go nadpisać
   const [repCols,setRepCols]=useStore('tm_report_cols_invoices',INVOICE_REPORT_COLS.map(c=>c.key));
   const [ksefStatus,setKsefStatus]=useState(null); // {loading,error,refNo}
   const [invMainSection,setInvMainSection]=usePS('L4031.invMainSection','faktury'); // 'faktury' | 'kontrahenci'
@@ -7813,7 +7813,7 @@ const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPr
     if(!pendingInvoice)return;
     const addr=[company.address,company.zip_city].filter(Boolean).join(', ');
     const sd=pendingInvoice.unload_date||pendingInvoice.load_date||today();
-    setEurRate(null);setEurOverride('');
+    setEurRate(null);setEurOverride('');rateLock.current=false;
     const desc=`Zlecenie transportowe ${pendingInvoice.order_number||pendingInvoice.number||''}`.trim();
     // Find contractor to get address
     const clientNip=(pendingInvoice.client_nip||'').replace(/[^0-9]/g,'');
@@ -7867,6 +7867,7 @@ const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPr
           const last=list[list.length-1]; // most recent = last business day before sale_date
           const rate=last.mid;const dt=last.effectiveDate;
           setEurRate({rate,date:dt,loading:false,error:''});
+          if(rateLock.current)return;
           setForm(p=>({...p,eur_rate:rate.toFixed(4),eur_rate_date:dt}));
           setEurOverride('');
           return;
@@ -8133,11 +8134,18 @@ const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPr
   const buyerNames=[...new Set(invoices.map(i=>i.buyer_name).filter(Boolean))].sort();
 
   const lastCorrOf=num=>invoices.filter(iv=>iv.doc_type==='korekta'&&iv.corrects_number===num).sort((a,b)=>String(a.issue_date||'').localeCompare(String(b.issue_date||''))||String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.number||'').localeCompare(String(b.number||''),undefined,{numeric:true})).pop()||null;
+  // stan dokumentu po danej korekcie = after_* (total_* korekty to tylko RÓŻNICA); dla starych korekt bez after_* liczymy z pozycji
+  const stateOf=b=>{
+    if(b.doc_type!=='korekta')return{net:b.total_net,vat:b.total_vat,gross:b.total_gross};
+    if(b.after_net!==undefined)return{net:b.after_net,vat:b.after_vat,gross:b.after_gross};
+    const its=b.items||[];const n=its.reduce((x,i)=>x+(parseFloat(i.qty)||0)*(parseFloat(i.price)||0),0);const v=its.reduce((x,i)=>x+(parseFloat(i.qty)||0)*(parseFloat(i.price)||0)*(parseFloat(i.vat)||0)/100,0);
+    return{net:Math.round(n*100)/100,vat:Math.round(v*100)/100,gross:Math.round((n+v)*100)/100};
+  };
   const corrFields=(src,base)=>({
     corrects_number:src.number,buyer_name:src.buyer_name||'',buyer_nip:src.buyer_nip||'',buyer_address:src.buyer_address||'',
     currency:src.currency||'EUR',eur_rate:base.eur_rate||src.eur_rate||'',eur_rate_date:base.eur_rate_date||src.eur_rate_date||'',
     sale_date:src.sale_date||undefined,payment_days:src.payment_days||undefined,payment_method:src.payment_method||undefined,_from_order:src._from_order,
-    before_net:base.total_net,before_vat:base.total_vat,before_gross:base.total_gross,before_currency:base.currency||src.currency,before_eur_rate:base.eur_rate||src.eur_rate,before_sale_date:base.sale_date||src.sale_date,
+    before_net:stateOf(base).net,before_vat:stateOf(base).vat,before_gross:stateOf(base).gross,before_currency:base.currency||src.currency,before_eur_rate:base.eur_rate||src.eur_rate,before_sale_date:base.sale_date||src.sale_date,
     before_items:(base.items||[]).map(it=>({...it})),corrects_ksef_number:src.ksef_ref||null,corrects_issue_date:src.issue_date||null,
   });
   // „Cofnij korektę": nowa korekta, która przywraca wartości faktury pierwotnej (stan „przed" = stan po cofanej korekcie)
@@ -8149,12 +8157,12 @@ const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPr
     const f=corrFields(src,base);Object.keys(f).forEach(k=>{if(f[k]===undefined)delete f[k];});
     setForm(p=>({...p,...f,correction_reason:'Przywrócenie wartości pierwotnych (anulowanie korekty '+(corr.number||'')+')'}));
     setItems((src.items||[]).map(it=>({...it})));
-    if(base.eur_rate||src.eur_rate)setEurOverride(base.eur_rate||src.eur_rate);
+    if(base.eur_rate||src.eur_rate){setEurOverride(base.eur_rate||src.eur_rate);rateLock.current=true;}
     setPreview(null);
   };
   const openKorekta=()=>{
           const addr=[company.address,company.zip_city].filter(Boolean).join(', ');const sd=today();const def=contractors.find(c=>c.is_default);
-          setEurRate(null);setEurOverride('');
+          setEurRate(null);setEurOverride('');rateLock.current=false;
           setForm({doc_type:'korekta',number:(()=>{const _m=sd.slice(5,7),_y=sd.slice(0,4);const _n=invoices.filter(iv=>{const d=iv.issue_date||iv.created_at||'';return d.startsWith(`${_y}-${_m}`)&&iv.doc_type==='korekta';}).length+1;return `FK-${_n}/${_m}/${_y}`;})(),currency:'EUR',issue_date:today(),sale_date:sd,payment_days:company.default_payment_days||'14',payment_method:company.default_payment_method||'przelew',seller_name:company.name||'',seller_nip:company.nip||'',seller_address:addr||'',seller_bank:company.bank_account_eur||company.bank_account||'',seller_bank_pln:company.bank_account||'',seller_bank_eur:company.bank_account_eur||'',seller_bank_name:company.bank_name||'',seller_swift:company.swift||'',buyer_name:def?.name||'',buyer_nip:def?.nip||'',buyer_address:def?.address||''});
           setItems([{description:'Korekta: Zlecenie transportowe',qty:1,price:'',vat:'23'}]);setModal(true);fetchEurRate(sd);
   };
@@ -8188,14 +8196,14 @@ const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPr
         <button data-testid="bank-open" style={C.btn} onClick={()=>setBankOpen(true)}><i className="ti ti-building-bank"/> Import płatności z banku</button>
         <button style={C.btnP} onClick={()=>{
           const addr=[company.address,company.zip_city].filter(Boolean).join(', ');const sd=today();const def=contractors.find(c=>c.is_default);
-          setEurRate(null);setEurOverride('');
+          setEurRate(null);setEurOverride('');rateLock.current=false;
           setForm({doc_type:'faktura',number:(()=>{const _m=sd.slice(5,7),_y=sd.slice(0,4);const _n=invoices.filter(iv=>{const d=iv.issue_date||iv.created_at||'';return d.startsWith(`${_y}-${_m}`)&&(iv.doc_type||'faktura')==='faktura';}).length+1;return `TRANS - ${_n}/${_m}/${_y}`;})(),currency:'EUR',issue_date:today(),sale_date:sd,payment_days:company.default_payment_days||'14',payment_method:company.default_payment_method||'przelew',seller_name:company.name||'',seller_nip:company.nip||'',seller_address:addr||'',seller_bank:company.bank_account_eur||company.bank_account||'',seller_bank_pln:company.bank_account||'',seller_bank_eur:company.bank_account_eur||'',seller_bank_name:company.bank_name||'',seller_swift:company.swift||'',buyer_name:def?.name||'',buyer_nip:def?.nip||'',buyer_address:def?.address||''});
           setItems([{description:'Zlecenie transportowe',qty:1,price:'',vat:'23'}]);setModal(true);fetchEurRate(sd);
         }}><i className="ti ti-plus"/> Faktura</button>
         <button style={{...C.btn,borderColor:'#EF9F27',color:'#854F0B'}} onClick={openKorekta}><i className="ti ti-file-minus"/> Korekta</button>
         <button style={{...C.btn,borderColor:'#185FA5',color:'#185FA5'}} onClick={()=>{
           const addr=[company.address,company.zip_city].filter(Boolean).join(', ');const def=contractors.find(c=>c.is_default);
-          setEurRate(null);setEurOverride('');
+          setEurRate(null);setEurOverride('');rateLock.current=false;
           setForm({doc_type:'nota',number:(()=>{const _t=today();const _m=_t.slice(5,7),_y=_t.slice(0,4);const _n=invoices.filter(iv=>{const d=iv.issue_date||iv.created_at||'';return d.startsWith(`${_y}-${_m}`)&&iv.doc_type==='nota';}).length+1;return `NOB-${_n}/${_m}/${_y}`;})(),currency:'EUR',issue_date:today(),payment_days:company.default_payment_days||'14',payment_method:company.default_payment_method||'przelew',seller_name:company.name||'',seller_nip:company.nip||'',seller_address:addr||'',seller_bank:company.bank_account_eur||company.bank_account||'',seller_bank_pln:company.bank_account||'',seller_bank_eur:company.bank_account_eur||'',seller_bank_name:company.bank_name||'',seller_swift:company.swift||'',buyer_name:def?.name||'',buyer_nip:def?.nip||'',buyer_address:def?.address||''});
           setItems([{description:'Nota obciążeniowa',qty:1,price:'',vat:'0'}]);setModal(true);
         }}><i className="ti ti-file-plus"/> Nota obciążeniowa</button>
@@ -8748,7 +8756,7 @@ const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPr
                 const f=corrFields(src,base);Object.keys(f).forEach(k=>{if(f[k]===undefined)delete f[k];});
                 setForm(p=>({...p,...f}));
                 setItems((base.items||[]).map(it=>({...it})));
-                if(base.eur_rate||src.eur_rate)setEurOverride(base.eur_rate||src.eur_rate);
+                if(base.eur_rate||src.eur_rate){setEurOverride(base.eur_rate||src.eur_rate);rateLock.current=true;}
               }else{
                 setForm(p=>({...p,corrects_number:val}));
               }
@@ -8844,7 +8852,7 @@ const Invoices=({previewOnly,db,pendingInvoice,onClearPending,openPreviewId,onPr
               <span style={{color:d>=0?'#3B6D11':'#A32D2D',fontWeight:500}}>{d>=0?`${d} dni do terminu`:`${Math.abs(d)} dni po terminie`}</span>
             </div>;
           })()}
-          <div><label style={C.lbl}>Waluta</label><select style={C.inp} value={form.currency||'EUR'} onChange={e=>{setForm(p=>({...p,currency:e.target.value}));if(e.target.value==='EUR'&&form.sale_date)fetchEurRate(form.sale_date);else{setEurRate(null);setEurOverride('');}}}><option value="EUR">EUR</option><option value="PLN">PLN</option></select></div>
+          <div><label style={C.lbl}>Waluta</label><select style={C.inp} value={form.currency||'EUR'} onChange={e=>{setForm(p=>({...p,currency:e.target.value}));if(e.target.value==='EUR'&&form.sale_date)fetchEurRate(form.sale_date);else{setEurRate(null);setEurOverride('');rateLock.current=false;}}}><option value="EUR">EUR</option><option value="PLN">PLN</option></select></div>
           <div><label style={C.lbl}>Status</label><select style={C.inp} value={form.status||'niezapłacona'} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="niezapłacona">Niezapłacona</option><option value="zapłacona">Zapłacona</option></select></div>
           <div><label style={C.lbl}>Forma płatności</label><select style={C.inp} value={form.payment_method||'przelew'} onChange={e=>setForm(p=>({...p,payment_method:e.target.value}))}><option value="przelew">Przelew</option><option value="gotówka">Gotówka</option></select></div>
         </div>
@@ -15949,7 +15957,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-30-r324</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-30-r325</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
