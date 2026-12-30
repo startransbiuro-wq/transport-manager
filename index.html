@@ -10852,6 +10852,7 @@ const PayDayPicker=({value,onChange,testid})=>{
   const [month,setMonth]=usePS('SH1.month',()=>today().slice(0,7));
   const [fOwner,setFOwner]=usePS('SH1.owner','');     // ''|'none'|'transport'|'obrot'
   const [payDay,setPayDay]=useState('');        // filtr „Zapłać”: termin płatności w danym dniu
+  const [fDup,setFDup]=useState(false);          // filtr „Duplikaty” (jednorazowe czyszczenie)
   const [fPaid,setFPaid]=usePS('SH1.paid','');         // ''|'paid'|'unpaid'
   const [q,setQ]=useState('');
   const [sel,setSel]=useState([]);
@@ -10887,7 +10888,10 @@ const PayDayPicker=({value,onChange,testid})=>{
       if(st&&st.at&&!ksAuto.current&&Date.now()-Date.parse(st.at)>10*60e3){ksAuto.current=true;ksSync(false);}})();
     return()=>{off=true;ksStop.current=true;};},[]);
   const live=(list||[]).filter(s=>!s.deleted);
-  const inMonth=payDay?live.filter(s=>s.due_date===payDay&&!s.paid&&!s.struck):live.filter(s=>(s.date||'').startsWith(month));
+  // duplikaty: ten sam numer KSeF — zostaje najlepsza kopia (przypisana → zapłacona → najstarsza)
+  const dupIds=useMemo(()=>{const g={};live.forEach(s=>{const k=String(s.ksef_number||'').trim();if(k)(g[k]=g[k]||[]).push(s);});const ids=new Set();
+    Object.values(g).forEach(a=>{if(a.length<2)return;a.slice().sort((x,y)=>(!!y.owner-!!x.owner)||(!!y.paid-!!x.paid)||String(x._at||'').localeCompare(String(y._at||''))||String(x._id).localeCompare(String(y._id))).slice(1).forEach(x=>ids.add(x._id));});return ids;},[list]);
+  const inMonth=fDup?live.filter(s=>dupIds.has(s._id)):payDay?live.filter(s=>s.due_date===payDay&&!s.paid&&!s.struck):live.filter(s=>(s.date||'').startsWith(month));
   const cnt={all:inMonth.length,none:inMonth.filter(s=>!s.owner).length,transport:inMonth.filter(s=>s.owner==='transport').length,obrot:inMonth.filter(s=>s.owner==='obrot').length};
   const rows=inMonth.filter(s=>{
     if(fOwner==='none'&&s.owner)return false;if(fOwner&&fOwner!=='none'&&s.owner!==fOwner)return false;
@@ -10957,12 +10961,13 @@ const PayDayPicker=({value,onChange,testid})=>{
     setBusy(false);setSel([]);setMsg((owner?'Przypisano '+(t.length-fail)+' faktur: '+SH_OWNERS[owner]:'Odpięto '+(t.length-fail)+' faktur (nieprzypisane)')+'.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
   };
   const bulkDel=async()=>{
-    if(selRows.some(x=>x.ksef_auto)){alert('Faktury pobrane automatycznie z KSeF zostają na liście na stałe — zostaną pominięte.');if(!selRows.some(x=>!x.ksef_auto))return;}
+    const lockd=x=>x.ksef_auto&&!dupIds.has(x._id);
+    if(selRows.some(lockd)){alert('Faktury pobrane automatycznie z KSeF zostają na liście na stałe — zostaną pominięte (usuwać można tylko duplikaty).');if(!selRows.some(x=>!lockd(x)))return;}
     if(!selRows.length)return;
     if(!confirm('Usunąć zaznaczone faktury ('+selRows.length+') ze wspólnej listy u wszystkich?\nZniknie też z kosztów właścicieli.'))return;
     setBusy(true);let fail=0;const at=new Date().toISOString();
-    for(const s of selRows.filter(x=>!x.ksef_auto)){patchLocal(s._id,{deleted:true});try{await shUpdate(s._id,()=>({deleted:true,deleted_by:who||'',deleted_at:at}));}catch(e){fail++;}}
-    setBusy(false);setSel([]);setMsg('Usunięto '+(selRows.length-fail)+' faktur.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
+    for(const s of selRows.filter(x=>!lockd(x))){patchLocal(s._id,{deleted:true});try{await shUpdate(s._id,()=>({deleted:true,deleted_by:who||'',deleted_at:at}));}catch(e){fail++;}}
+    setBusy(false);setSel([]);setMsg('Usunięto '+(selRows.filter(x=>!lockd(x)).length-fail)+' faktur.'+(fail?' Błędy: '+fail+'.':''));if(fail)reload();
   };
   const shiftMonth=d=>{let y=+month.slice(0,4),m=+month.slice(5,7)+d;if(m<1){m=12;y--;}if(m>12){m=1;y++;}setMonth(y+'-'+String(m).padStart(2,'0'));};
   const ownBtn=(s,o)=>{const on=s.owner===o;const col=o==='transport'?'#185FA5':'#B8730A';
@@ -10975,7 +10980,8 @@ const PayDayPicker=({value,onChange,testid})=>{
         <input data-testid="sh-upload" type="file" multiple accept=".csv,.xml,.zip,text/csv,text/xml,application/xml,application/zip,application/x-zip-compressed" onChange={readFiles} disabled={busy} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/></label>
       {SH_ME==='transport'&&ks&&!ks.missing&&<button data-testid="sh-ksef" style={{...C.btnP,background:'#0E7C66'}} disabled={ksBusy} onClick={()=>ksSync(true,month)} title={"Pobierz z KSeF faktury zakupowe wystawione w miesiącu: "+month+" (zmień miesiąc strzałkami na liście)"}>{ksBusy?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> KSeF…</>:<><i className="ti ti-cloud-download"/> Pobierz z KSeF ({month})</>}</button>}
       {SH_ME==='transport'&&ksBusy&&<button data-testid="sh-ksef-stop" style={C.btn} onClick={()=>{ksStop.current=true;}} title="Zatrzymaj pobieranie kolejnych partii"><i className="ti ti-player-stop"/> Zatrzymaj</button>}
-      <PayDayPicker value={payDay} onChange={setPayDay} testid="sh-pay"/>
+      <PayDayPicker value={payDay} onChange={v=>{setPayDay(v);if(v)setFDup(false);}} testid="sh-pay"/>
+      {dupIds.size>0&&<button data-testid="sh-dup-btn" onClick={()=>{setFDup(v=>!v);setPayDay('');setSel([]);}} style={{...C.btn,borderColor:'#E5484D',color:fDup?'#fff':'#E5484D',background:fDup?'#E5484D':'transparent',fontWeight:600}}>{fDup?'Pokaż wszystkie faktury':'Duplikaty ('+dupIds.size+')'}</button>}
       <button style={C.btn} onClick={reload} title="Odśwież"><i className={'ti ti-refresh'+(loading?' tm-spin':'')}/></button>
     </div>
     {SH_ME==='transport'&&(ks&&!ks.missing)&&<div data-testid="sh-ksef-status" style={{fontSize:11,margin:'-4px 4px 8px',opacity:.85,color:ks.ok===false?'#E5484D':undefined}}><i className="ti ti-cloud-check"/> KSeF: {ks.at?('ostatnia synchronizacja '+ksWhen(ks.at)+(ks.ok===false?' — BŁĄD: '+((ks.errors&&ks.errors[0])||'nieznany'):(ks.added?' · dodano '+ks.added:''))):'jeszcze nie uruchomiono'}{ksMsg&&<span data-testid="sh-ksef-msg" style={{marginLeft:8,color:'#3FB27F'}}>{ksMsg}</span>}</div>}
@@ -11009,7 +11015,7 @@ const PayDayPicker=({value,onChange,testid})=>{
         <tbody>{rows.map(s=>{const h=!s.owner?hint(s):null;const isOpen=openR.includes(s._id);return<React.Fragment key={s._id}><tr data-testid="sh-row" data-open={isOpen?'1':''} data-owner={s.owner||''} data-struck={s.struck?'1':''} onClick={e=>{if(e.target.closest('button,input,a,select,label,textarea'))return;setOpenR(a=>a.includes(s._id)?a.filter(x=>x!==s._id):[...a,s._id]);}} style={{cursor:'pointer',...(sel.includes(s._id)?{background:'rgba(24,95,165,.18)'}:!s.owner?{background:'rgba(224,160,48,.10)'}:{}),...(s.struck?{opacity:.5,textDecoration:'line-through'}:{})}}>
           <td style={{...C.td,whiteSpace:'nowrap'}}><input data-testid="sh-sel" type="checkbox" checked={sel.includes(s._id)} onChange={()=>toggleSel(s._id)}/><button data-testid="sh-expand" title={isOpen?'Zwiń pozycje':'Pokaż pozycje faktury'} onClick={()=>setOpenR(a=>a.includes(s._id)?a.filter(x=>x!==s._id):[...a,s._id])} style={{...C.btn,padding:'1px 5px',border:'none',background:'transparent',marginLeft:2}}><i className={'ti '+(isOpen?'ti-chevron-up':'ti-chevron-down')}/></button></td>
           <td style={C.td}>{s.date||'–'}</td>
-          <td style={{...C.td,fontWeight:500,maxWidth:230}}>{s.seller||'–'}{s.ksef_number&&<span style={{...bdg('blue'),fontSize:8,marginLeft:5}}>KSeF</span>}{s.owner&&<span className={'own-ltr '+s.owner} title={SH_OWNERS[s.owner]}>{s.owner==='transport'?'T':'D'}</span>}</td>
+          <td style={{...C.td,fontWeight:500,maxWidth:230}}>{s.seller||'–'}{s.ksef_number&&<span style={{...bdg('blue'),fontSize:8,marginLeft:5}}>KSeF</span>}{dupIds.has(s._id)&&<span data-testid="sh-dup-badge" title="Kolejna kopia faktury o tym samym numerze KSeF" style={{...bdg('red'),fontSize:8,marginLeft:5}}>DUPLIKAT</span>}{s.owner&&<span className={'own-ltr '+s.owner} title={SH_OWNERS[s.owner]}>{s.owner==='transport'?'T':'D'}</span>}</td>
           <td style={C.td}>{s.invoice_number||'–'}</td>
           <td style={{...C.td,textAlign:'right',whiteSpace:'nowrap'}}>{shMoney(s.amount_net)}</td>
           <td style={{...C.td,textAlign:'right',whiteSpace:'nowrap',fontWeight:600}}>{shMoney(s.amount_gross)} {s.currency&&s.currency!=='PLN'?s.currency:'zł'}</td>
@@ -11017,7 +11023,7 @@ const PayDayPicker=({value,onChange,testid})=>{
             {h&&<button data-testid="sh-hint" title="Wcześniej ten sprzedawca był przypisany tak samo — kliknij, aby przypisać" onClick={()=>setOwner(s,h)} style={{...C.btn,padding:'2px 7px',fontSize:10,opacity:.8,borderStyle:'dashed'}}>podpowiedź: {SH_OWNERS[h]}</button>}</div></td>
           <td style={C.td}>{!s.owner?<span style={{fontSize:10,opacity:.5}}>—</span>:<span data-testid="sh-status" style={bdg(s.paid?'green':'red')}>{s.paid?'Zapłacona'+(s.paid_date?' '+s.paid_date:''):'Niezapłacona'}</span>}</td>
           <td style={{...C.td,fontSize:10,opacity:.7}}>{s.uploaded_by||'–'}</td>
-          <td style={{...C.td,whiteSpace:'nowrap',textDecoration:'none'}}><button data-testid="sh-strike" title={s.struck?'Przywróć fakturę (znów liczona w podsumowaniu)':'Skreśl — faktura nie jest księgowana i nie liczy się w podsumowaniu'} onClick={()=>strikeToggle(s)} style={{...C.btn,padding:'2px 6px',marginRight:4,fontSize:10}}>{s.struck?'Przywróć':'Skreśl'}</button>{s.ksef_auto?<span data-testid="sh-locked" title="Faktura pobrana automatycznie z KSeF — zostaje na liście na stałe" style={{opacity:.5,padding:'2px 6px'}}><i className="ti ti-lock"/></span>:<button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button>}</td>
+          <td style={{...C.td,whiteSpace:'nowrap',textDecoration:'none'}}><button data-testid="sh-strike" title={s.struck?'Przywróć fakturę (znów liczona w podsumowaniu)':'Skreśl — faktura nie jest księgowana i nie liczy się w podsumowaniu'} onClick={()=>strikeToggle(s)} style={{...C.btn,padding:'2px 6px',marginRight:4,fontSize:10}}>{s.struck?'Przywróć':'Skreśl'}</button>{s.ksef_auto&&!dupIds.has(s._id)?<span data-testid="sh-locked" title="Faktura pobrana automatycznie z KSeF — zostaje na liście na stałe" style={{opacity:.5,padding:'2px 6px'}}><i className="ti ti-lock"/></span>:<button data-testid="sh-del" title="Usuń ze wspólnej listy" style={{...C.btn,padding:'2px 6px',color:'#E5484D'}} onClick={()=>del(s)}><i className="ti ti-trash"/></button>}</td>
         </tr>{isOpen&&<tr data-testid="sh-details"><td colSpan={10} style={{...C.td,background:'rgba(127,127,127,0.07)',padding:'8px 14px 12px 34px'}}>
           {s.items&&s.items.length>0?<table style={{width:'100%',borderCollapse:'collapse',fontSize:11}}>
             <thead><tr>{['Lp.','Pozycja','Ilość','Cena netto','Netto','VAT','Brutto'].map(t=><th key={t} style={{...C.th,fontSize:10,padding:'3px 8px'}}>{t}</th>)}</tr></thead>
@@ -15943,7 +15949,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-30-r323</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-30-r324</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
