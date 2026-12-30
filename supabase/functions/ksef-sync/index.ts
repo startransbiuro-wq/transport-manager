@@ -173,7 +173,7 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
       ? { dateType: "Issue", from: monthFrom, to: monthTo }
       : { dateType: "PermanentStorage", from, restrictToPermanentStorageHwmDate: true },
   });
-  const res = { nip: acc.nip, label: acc.label ?? acc.nip, added: 0, enriched: 0, skipped: 0, pending: 0, errors: [] as string[], from };
+  const res = { nip: acc.nip, label: acc.label ?? acc.nip, added: 0, enriched: 0, skipped: 0, pending: 0, seen: 0, maxIssue: "", errors: [] as string[], from };
   let xmlLeft = opts.maxXml, stop = false, lastDate: string | null = null, hwm: string | undefined;
 
   const byKsef = new Set(existing.map((e) => String(e.data.ksef_number || "").toUpperCase()).filter(Boolean));
@@ -210,6 +210,7 @@ async function syncAccount(acc: Account, existing: any[], opts: { since?: string
       for (const m of list) {
         if (opts.month && !String(m.issueDate ?? "").startsWith(opts.month)) continue;   // poza wybranym miesiącem
         any = true; last = m.permanentStorageDate ?? last;
+        res.seen++; { const id = String(m.issueDate ?? ""); if (id > res.maxIssue) res.maxIssue = id; }   // diagnostyka: ile faktur zwraca KSeF i do jakiej daty
         const kn = String(m.ksefNumber || "").toUpperCase();
         if (byKsef.has(kn)) { res.skipped++; lastDate = m.permanentStorageDate ?? lastDate; continue; }
         if (xmlLeft <= 0) { res.pending++; stop = true; continue; }
@@ -298,13 +299,13 @@ Deno.serve(async (req) => {
 
   const maxXml = Math.max(1, parseInt(Deno.env.get("KSEF_MAX_XML") || "14"));
   const startDays = Math.max(1, parseInt(Deno.env.get("KSEF_START_DAYS") || "14"));
-  const out = { at: isoNow(), ok: true, added: 0, enriched: 0, pending: 0, catchup: 0, accounts: [] as unknown[], errors: [] as string[], running_at: null as string | null };
+  const out = { at: isoNow(), ok: true, added: 0, enriched: 0, pending: 0, seen: 0, maxIssue: "", catchup: 0, accounts: [] as unknown[], errors: [] as string[], running_at: null as string | null };
   try {
     const existing = await sbGet("shared_invoices?select=id,data&limit=10000");
     for (const acc of accounts) {
       try {
         const r = await syncAccount(acc, existing, { since: body.since, month: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.month ?? "")) ? String(body.month) : undefined, maxXml, startDays, dry: !!body.dry });
-        out.accounts.push(r); out.added += r.added; out.enriched += r.enriched; out.pending += r.pending;
+        out.accounts.push(r); out.added += r.added; out.enriched += r.enriched; out.pending += r.pending; out.seen += r.seen; if (r.maxIssue > out.maxIssue) out.maxIssue = r.maxIssue;
         r.errors.forEach((e) => out.errors.push(`${r.label}: ${e}`));
       } catch (e) {
         out.errors.push(`${acc.label ?? acc.nip}: ${String((e as Error).message || e).slice(0, 1000)}`);
