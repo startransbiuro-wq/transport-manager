@@ -11103,6 +11103,11 @@ const Finanse=({db,who})=>{
   const [fileLoading,setFileLoading]=useState(false);
   // Filters
   const [payDay,setPayDay]=useState('');        // filtr „Zapłać”: termin płatności w danym dniu
+  const [fDupC,setFDupC]=useState(false);        // filtr „Duplikaty” kosztów (czyszczenie po błędzie limitu 1000 wierszy)
+  // duplikat kosztu = ta sama faktura (nr KSeF, a bez niego sprzedawca+nr faktury+kwota brutto+waluta) — zostaje najlepsza kopia: zapłacona → powiązana z listą wspólną → najstarsza
+  const dupCostIds=useMemo(()=>{const g={};const nz=v=>String(v==null?'':v).trim().toLowerCase().replace(/\s+/g,' ');
+    costs.forEach(c=>{if(!c||!c.invoice_number&&!c.ksef_number)return;const k=c.ksef_number?'k|'+nz(c.ksef_number):'s|'+nz(c.seller)+'|'+nz(c.invoice_number)+'|'+(parseFloat(c.amount_gross)||0).toFixed(2)+'|'+nz(c.currency||'PLN');(g[k]=g[k]||[]).push(c);});
+    const ids=new Set();Object.values(g).forEach(a=>{if(a.length<2)return;a.slice().sort((x,y)=>(!!y.paid-!!x.paid)||(!!y.shared_id-!!x.shared_id)||String(x.created_at||x.date||'').localeCompare(String(y.created_at||y.date||''))||String(x.id).localeCompare(String(y.id))).slice(1).forEach(x=>ids.add(x.id));});return ids;},[costs]);
   const [fPaid,setFPaid]=usePS('L6732.fPaid','');       // ''|'paid'|'unpaid'
   const [fKsef,setFKsef]=usePS('L6733.fKsef','');       // ''|'yes'|'no'
   const [fCat,setFCat]=usePS('L6734.fCat','');
@@ -11306,6 +11311,7 @@ const Finanse=({db,who})=>{
     return false;
   });
   const monthCosts=tabCosts.filter(c=>{
+    if(fDupC)return dupCostIds.has(c.id);
     if(payDay){if(c.due_date!==payDay||c.paid)return false;}else if(!(c.date||'').startsWith(selMonth))return false;
     if(fPaid==='paid'&&!c.paid)return false;
     if(fPaid==='unpaid'&&c.paid)return false;
@@ -11341,7 +11347,8 @@ const Finanse=({db,who})=>{
         <div style={{display:'flex',gap:5,alignItems:'center'}}>
           <button data-testid="cost-add" style={C.btnP} onClick={openBulkModal}><i className="ti ti-plus"/> Dodaj koszt</button>
           <button style={C.btn} data-testid="tr-open" onClick={()=>openTransfers()}><i className="ti ti-building-bank"/> Paczka przelewów</button>
-          <PayDayPicker value={payDay} onChange={setPayDay} testid="cost-pay"/>
+          <PayDayPicker value={payDay} onChange={v=>{setPayDay(v);if(v)setFDupC(false);}} testid="cost-pay"/>
+          {dupCostIds.size>0&&<button data-testid="cost-dup-btn" onClick={()=>{setFDupC(v=>!v);setPayDay('');}} style={{...C.btn,borderColor:'#E5484D',color:fDupC?'#fff':'#E5484D',background:fDupC?'#E5484D':'transparent',fontWeight:600}}>{fDupC?'Pokaż wszystkie koszty':'Duplikaty ('+dupCostIds.size+')'}</button>}
           <label style={{...C.btn,cursor:bulkImporting?'default':'pointer',position:'relative',overflow:'hidden',opacity:bulkImporting?0.6:1}}>
             {bulkImporting?<><i className="ti ti-loader-2" style={{animation:'spin 1s linear infinite'}}/> Wczytywanie...</>:<><i className="ti ti-upload"/> Importuj CSV / XML / ZIP</>}
             <input type="file" accept=".csv,.xml,.zip,text/csv,text/xml,application/xml,application/zip,application/x-zip-compressed" multiple onChange={importCostsCSV} disabled={bulkImporting} style={{position:'absolute',inset:0,opacity:0,cursor:'pointer'}}/>
@@ -11426,6 +11433,14 @@ const Finanse=({db,who})=>{
           <button data-testid="cost-sel-transfer" style={{...C.btnP,opacity:elig.length?1:.5}} disabled={!elig.length} onClick={()=>openTransfers(elig.map(c=>c.id))}><i className="ti ti-building-bank"/> Paczka przelewów z zaznaczonych</button>
           <button data-testid="cost-sel-clear" style={C.btn} onClick={()=>setRowSel({})}>Odznacz</button>
         </div>;})()}
+      {fDupC&&<div data-testid="cost-dup-banner" style={{padding:'8px 12px',margin:'0 0 10px',borderRadius:8,border:'1px solid #E5484D',background:'rgba(229,72,77,.08)',fontSize:12,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><i className="ti ti-copy"/><span>Duplikaty kosztów (<b>{dupCostIds.size}</b>) ze wszystkich miesięcy. Zostaje jedna kopia każdej faktury: zapłacona, potem powiązana z listą wspólną, potem najstarsza.</span>
+        <button data-testid="cost-dup-del" style={{...C.btnP,background:'#E5484D',borderColor:'#E5484D'}} onClick={async()=>{
+          const dl=costs.filter(c=>dupCostIds.has(c.id));if(!dl.length)return;
+          if(!window.confirm('Usunąć '+dl.length+' zduplikowanych kosztów? Zostanie po jednej kopii każdej faktury.'))return;
+          for(const c of dl){if(c.shared_id){try{await shUpdate(c.shared_id,()=>({owner:null,owner_by:'',owner_at:''}));}catch(e){if(!/nie istnieje/.test(e.message||'')){alert('Nie udało się odpiąć faktury na liście wspólnej: '+(e.message||'błąd')+'\nUsuwanie przerwane.');shL.reload();return;}}}
+            if(c.doc_file&&c.doc_file.includes(BUCKET))sbDeleteFile(c.doc_file).catch(()=>{});}
+          const ids=new Set(dl.map(c=>c.id));setCosts(p=>p.filter(x=>!ids.has(x.id)));shL.reload();setFDupC(false);
+        }}><i className="ti ti-trash"/> Usuń duplikaty ({dupCostIds.size})</button></div>}
       {payDay&&<div data-testid="cost-pay-banner" style={{padding:'8px 12px',margin:'0 0 10px',borderRadius:8,border:'1px solid #0E7C66',background:'rgba(14,124,102,.08)',fontSize:12,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><i className="ti ti-cash"/><span>Do zapłacenia w dniu <b>{payDmy(payDay)}</b>: <b>{monthCosts.length}</b> {monthCosts.length===1?'faktura':'faktur'}{monthCosts.length>0&&<> · suma brutto {Object.entries(monthCosts.reduce((a,c)=>{const k=c.currency||'PLN';a[k]=(a[k]||0)+(parseFloat(c.amount_gross)||0);return a;},{})).map(([k,v])=>v.toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+(k==='PLN'?'zł':k)).join(' + ')}</>} (niezapłacone, z wszystkich miesięcy)</span><button style={{...C.btn,marginLeft:'auto'}} onClick={()=>setPayDay('')}>Pokaż wszystkie</button></div>}
       <table style={{width:'100%',borderCollapse:'collapse'}}>
         <thead><tr><th style={{...C.th,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel-all" title="Zaznacz / odznacz wszystkie widoczne" checked={monthCosts.length>0&&monthCosts.every(c=>rowSel[c.id])} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};monthCosts.forEach(c=>{if(on)n[c.id]=true;else delete n[c.id];});return n;});}}/></th>{['','Data','Sprzedawca','Nr faktury','Netto','Brutto',costTab==='księgowe'?'Rozliczenie':'Płatność','Księgowy','PDF',''].map((h,i)=><th key={i} style={C.th}>{h}</th>)}</tr></thead>
@@ -11433,7 +11448,7 @@ const Finanse=({db,who})=>{
           <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}><input type="checkbox" data-testid="cost-sel" checked={!!rowSel[c.id]} onChange={e=>{const on=e.target.checked;setRowSel(p=>{const n={...p};if(on)n[c.id]=true;else delete n[c.id];return n;});}}/></td>
           <td style={{...C.td,width:26,padding:'4px 2px 4px 8px'}}>{(c.items&&c.items.length>0)||c.ksef_number||c.description?<button data-testid="cost-expand" onClick={()=>toggleRow(c.id)} title={openRows.has(c.id)?'Zwiń pozycje':'Pokaż pozycje faktury'} style={{...C.btn,padding:'1px 5px',border:'none',background:'transparent'}}><i className={'ti '+(openRows.has(c.id)?'ti-chevron-up':'ti-chevron-down')}/></button>:null}</td>
           <td style={{...C.td,whiteSpace:'nowrap'}}>{c.date}<button data-testid="cost-ksef-pill" onClick={()=>setCosts(p=>p.map(x=>x.id===c.id?{...x,ksef:!x.ksef,ksef_manual:true}:x))} title={c.ksef?'Faktura jest w KSeF — kliknij, aby odznaczyć':'Brak w KSeF — kliknij, aby zaznaczyć'} style={{...bdg(c.ksef?'green':'gray'),cursor:'pointer',border:'none',padding:'1px 6px',borderRadius:20,fontSize:9,marginLeft:6,display:'inline-block',minWidth:46,textAlign:'center',opacity:c.ksef?1:.55}}>{c.ksef?'✓ KSeF':'KSeF'}</button></td>
-          <td style={C.td}>{c.seller||'–'}</td>
+          <td style={C.td}>{c.seller||'–'}{dupCostIds.has(c.id)&&<span data-testid="cost-dup-badge" title="Kolejna kopia tej samej faktury" style={{...bdg('red'),fontSize:8,marginLeft:5}}>DUPLIKAT</span>}</td>
           <td style={{...C.td,fontFamily:'monospace',fontSize:10}}>{c.invoice_number||'–'}</td>
           <td style={C.td}>{c.amount_net?`${parseFloat(c.amount_net).toFixed(2)} ${c.currency||'PLN'}`:'–'}</td>
           <td style={C.td}><strong>{parseFloat(c.amount_gross||0).toFixed(2)} {c.currency||'PLN'}</strong></td>
@@ -15963,7 +15978,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-31-r326</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-31-r327</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
