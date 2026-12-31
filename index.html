@@ -10816,6 +10816,12 @@ const useSharedSync=(list,costs,setCosts,who,costsReady)=>{
       else toAdd.push(shCostFrom(s));
     }
     costs.forEach(c=>{if(!c.shared_id)return;const s=byId.get(c.shared_id);if(s&&(s.deleted||s.struck||s.owner!==SH_ME))drop.add(c.id);});
+    // koszt powiązany z fakturą wspólną, której już NIE MA na liście (usunięta na stałe, np. duplikat) — osierocony koszt też znika
+    // zabezpieczenie: lista musi być niepusta, a masowe „osierocenie” (>50% powiązanych) uznajemy za błąd wczytania i nic nie kasujemy
+    if(list.length>0){
+      const linkedC=costs.filter(c=>c.shared_id),orph=linkedC.filter(c=>!byId.has(c.shared_id));
+      if(orph.length&&(orph.length<=5||orph.length<=linkedC.length*0.5))orph.forEach(c=>drop.add(c.id));
+    }
     if(toAdd.length||drop.size||Object.keys(link).length)
       setCosts(p=>[...p.filter(c=>!drop.has(c.id)).map(c=>link[c.id]?{...c,...link[c.id]}:c),...toAdd]);
     push.forEach(({s,c})=>{const k=s._id+':'+(!!c.paid);if(pushed.current.has(k))return;pushed.current.add(k);pushed.current.delete(s._id+':'+(!c.paid));
@@ -15957,7 +15963,7 @@ function App({linkUser}){
       <div style={{padding:sideHidden?'18px 0 14px':'18px 16px 14px',borderBottom:'1px solid rgba(255,255,255,0.07)',position:'relative'}}>
         <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:sideHidden?'center':'flex-start'}}>
           <div style={{width:32,height:32,flexShrink:0,background:'#FEFEFE',border:'1px solid rgba(0,0,0,.22)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center'}}><i className="ti ti-truck" style={{color:'#000',fontSize:17}}/></div>
-          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-30-r325</div></div>}
+          {!sideHidden&&<div><div style={{fontSize:14,fontWeight:800,color:'#fff',letterSpacing:'.02em'}}>STAR-TRANS</div><div style={{fontSize:10,color:'#7E8B99'}}>System zarządzania</div><div style={{fontSize:8,color:'#5E6B79',fontFamily:'monospace'}}>build: 2026-12-31-r326</div></div>}
         </div>
       </div>
       <nav style={{padding:'10px 0'}}>
