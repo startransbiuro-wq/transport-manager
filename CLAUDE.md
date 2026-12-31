@@ -90,3 +90,5 @@ Korekta przywracająca / kolejna korekta (r325): stan „przed korektą” nowej
 Osierocone koszty (r326): `useSharedSync` usuwa też koszty z `shared_id`, którego faktury wspólnej już NIE MA na liście (usunięta na stałe, np. duplikat) — wcześniej znikały tylko przy `deleted/struck`. Zabezpieczenie: lista niepusta i (≤5 osieroconych lub ≤50% powiązanych kosztów), inaczej uznajemy to za błąd wczytania i nic nie kasujemy.
 
 Duplikaty kosztów w Finansach (r327): przycisk „Duplikaty (N)" (tylko gdy są) pokazuje ze wszystkich miesięcy kolejne kopie tego samego kosztu (ten sam `ksef_number`, a bez niego sprzedawca + nr faktury + brutto + waluta; zostaje: zapłacona → powiązana z listą wspólną → najstarsza), plakietka „DUPLIKAT", baner z przyciskiem „Usuń duplikaty" (potwierdzenie; kopie z `shared_id` są najpierw odpinane na liście wspólnej). Jednorazowe czyszczenie po błędzie limitu 1000 wierszy.
+
+r328: usuwanie kosztu (kosz i „Usuń duplikaty") odpina fakturę wspólną TYLKO gdy żaden inny (zostawiany) koszt nie ma tego samego `shared_id` — inaczej odpięcie powodowało usunięcie przez `useSharedSync` także zostawianej kopii.
